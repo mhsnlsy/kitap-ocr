@@ -1,0 +1,4 @@
+-keep class ai.onnxruntime.** { *; }
+-keep class tr.kitapocr.ocr.TessNative { *; }
+-keepclassmembers class * { native <methods>; }
+-dontwarn ai.onnxruntime.**

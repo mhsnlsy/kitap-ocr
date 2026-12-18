@@ -1,0 +1,59 @@
+package tr.kitapocr.core
+
+class OrderItem(val x0: Float, val y0: Float, val x1: Float, val y1: Float, val payload: Any)
+class OrderGroup(val column: Int, val items: List<OrderItem>)
+
+/** Özyinelemeli XY-kesme ile çok sütunlu sayfalarda okuma sırasını belirler. */
+object ReadingOrder {
+    fun order(items: List<OrderItem>): List<OrderGroup> {
+        val groups = ArrayList<OrderGroup>()
+        if (items.isEmpty()) return groups
+        val heights = items.map { it.y1 - it.y0 }.sorted()
+        val mh = heights[heights.size / 2].coerceAtLeast(4f)
+        cut(items, mh, groups, 0)
+        return groups
+    }
+
+    private fun cut(items: List<OrderItem>, mh: Float, out: MutableList<OrderGroup>, depth: Int) {
+        if (items.size <= 1 || depth > 12) { emit(items, out); return }
+        // 1) dikey boşluk (sütun) ara
+        val byX = items.sortedBy { it.x0 }
+        var maxX = byX[0].x1
+        for (i in 1 until byX.size) {
+            val it = byX[i]
+            if (it.x0 - maxX >= mh * 1.0f && i >= 2 && byX.size - i >= 2 && wideEnough(byX, i)) {
+                cut(byX.subList(0, i), mh, out, depth + 1)
+                cut(byX.subList(i, byX.size), mh, out, depth + 1)
+                return
+            }
+            if (it.x1 > maxX) maxX = it.x1
+        }
+        // 2) yatay boşluk ara
+        val byY = items.sortedBy { it.y0 }
+        var maxY = byY[0].y1
+        for (i in 1 until byY.size) {
+            val it = byY[i]
+            if (it.y0 - maxY >= mh * 1.2f) {
+                cut(byY.subList(0, i), mh, out, depth + 1)
+                cut(byY.subList(i, byY.size), mh, out, depth + 1)
+                return
+            }
+            if (it.y1 > maxY) maxY = it.y1
+        }
+        emit(items, out)
+    }
+
+    /** Sütun kesmesi yalnızca iki tarafta da uzun satırlar varsa yapılır; kısa hücreli tablolar satır satır okunur. */
+    private fun wideEnough(byX: List<OrderItem>, i: Int): Boolean {
+        val x0 = byX.minOf { it.x0 }; val x1 = byX.maxOf { it.x1 }
+        val total = (x1 - x0).coerceAtLeast(1f)
+        val left = byX.subList(0, i); val right = byX.subList(i, byX.size)
+        fun meanW(l: List<OrderItem>) = l.map { it.x1 - it.x0 }.average().toFloat()
+        return meanW(left) >= 0.2f * total && meanW(right) >= 0.2f * total
+    }
+
+    private fun emit(items: List<OrderItem>, out: MutableList<OrderGroup>) {
+        if (items.isEmpty()) return
+        out += OrderGroup(out.size, items.sortedWith(compareBy({ ((it.y0 + it.y1) / 2 / 6f).toInt() }, { it.x0 })))
+    }
+}
