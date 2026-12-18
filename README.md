@@ -14,7 +14,7 @@ Android için tamamen çevrimdışı kitap sayısallaştırma uygulaması (Kotli
 - `core/` — saf Kotlin (JVM'de test edilebilir): Paddle hattı, okuma sırası, Tesseract TSV ayrıştırma, karma birleştirme, ön işleme, CER/WER, EPUB/PDF/TXT/HTML/JSON yazıcıları.
 - `app/` — Android uygulaması: Room, WorkManager, Compose arayüzü, JNI (`app/src/main/cpp`).
 - `scripts/` — sentetik test seti üretimi ve değerlendirme.
-- `samples/` — örnek EPUB (sabit düzen + metin), aranabilir PDF, TXT, HTML.
+- `samples/` — örnek metin EPUB, TXT ve HTML (tam sabit düzen EPUB ve aranabilir PDF örnekleri teslimatla ayrıca verilir; boyut nedeniyle depoda yok).
 - `TEST_REPORT.md`, `THIRD_PARTY_LICENSES.md`.
 
 ## Derleme
