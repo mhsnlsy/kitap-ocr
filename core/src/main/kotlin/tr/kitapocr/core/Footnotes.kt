@@ -1,0 +1,143 @@
+package tr.kitapocr.core
+
+/** Kitabın bir dipnotu. [label] basılı numarası, [section] ait olduğu bölümün sırası. */
+class BookNote(val id: Int, var label: String, val section: Int, val page: Int, val linked: Boolean) {
+    internal val lines = ArrayList<String>()
+    val text: String get() = Dehyphenate.apply(lines.joinToString("\n")).replace(Regex("\\s*\n\\s*"), " ").trim()
+}
+
+/** Sayfa altındaki dipnotları gövdeden ayırır ve metindeki gönderme numaralarını tek karakterlik işaretlere çevirir. */
+internal class Footnotes {
+    val notes = ArrayList<BookNote>()
+    private var open: BookNote? = null
+    private var lastNumber = 0
+    private var lastSection = -1
+
+    companion object {
+        private const val BASE = 0xE000
+        private const val MAX = 6300 // Unicode özel alanı: OCR metninde bulunmaz
+        fun mark(id: Int) = (BASE + id).toChar()
+        fun isMark(c: Char) = c in '\uE000'..'\uF8FF'
+        fun plain(s: String) = if (s.none(::isMark)) s else s.filterNot(::isMark)
+        fun idOf(c: Char) = c.code - BASE
+
+        private const val SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+        fun hasSup(s: String) = s.any { it in SUP }
+        private fun supToInt(s: String) = s.map { '0' + SUP.indexOf(it) }.joinToString("").toIntOrNull()
+        private fun toSup(n: Int) = n.toString().map { SUP[it - '0'] }.joinToString("")
+        private val supLabel = Regex("^([$SUP]{1,3})[^\\p{L}\\p{N}\"“«(\\[]*(.*)$")
+        private val numLabel = Regex("^([0-9]{1,3})(?![0-9])[^\\p{L}\\p{N}\"“«(\\[]*(.*)$")
+        private val badLabel = Regex("^[^\\p{L}\\p{N}\\s\"“«(\\[–—-]{1,2}\\s+(\\p{L}.*)$")
+    }
+
+    private fun charW(l: BookCompiler.Line) = if (l.text.length < 12) 0f else (l.x1 - l.x0) / l.text.length
+
+    /** Dipnot bölgesinin başladığı satır; yoksa satır sayısı. */
+    private fun start(ls: List<BookCompiler.Line>): Int {
+        val n = ls.size
+        if (ls.all { it.x1 <= it.x0 }) { // elle düzeltilmiş sayfa: konum yok, yalnızca göndermesi metinde bulunan numaralı son paragraflar
+            var s = n
+            for (i in n - 1 downTo 1) if (ls[i].block != ls[i - 1].block || ls[i - 1].text.let { supLabel.matches(it) || numLabel.matches(it) }) {
+                val k = supLabel.find(ls[i].text)?.let { supToInt(it.groupValues[1]) } ?: numLabel.find(ls[i].text)?.groupValues?.get(1)?.toInt()
+                if (k != null && locate(ls.subList(0, i), k, 0 to 0) != null) s = i else if (ls[i].block != ls[i - 1].block) break
+            }
+            return s
+        }
+        val widths = ls.map(::charW).filter { it > 0f }.sorted(); val heights = ls.map { it.y1 - it.y0 }.sorted()
+        if (widths.isEmpty()) return n
+        val bw = widths[(widths.size * 3) / 4 - if (widths.size % 4 == 0) 1 else 0]; val bh = heights[heights.size / 2 + heights.size / 4].coerceAtLeast(1e-5f)
+        fun small(l: BookCompiler.Line): Boolean? = charW(l).let { w -> if (w == 0f) null else kotlin.math.sqrt((w / bw) * ((l.y1 - l.y0) / bh)) <= .9f }
+        var i = n; while (i > 0 && small(ls[i - 1]) != false) i--
+        for (j in maxOf(i, 1) until n) {
+            val l = ls[j]; if (l.y0 < .3f) continue
+            val gap = l.y0 - ls[j - 1].y1
+            if (supLabel.matches(l.text) || numLabel.matches(l.text) || badLabel.matches(l.text) && gap > (l.y1 - l.y0) * .8f) return j
+            // önceki sayfadan süren dipnot numarasız başlar
+            if (open != null && small(l) == true && gap > (l.y1 - l.y0) * .9f) return j
+        }
+        // punto farkı olmasa da üst simge numarayla başlayan alt satırlar dipnottur
+        for (j in 1 until n) if (ls[j].y0 > .4f && supLabel.matches(ls[j].text) && ls.subList(j, n).none { small(it) == false && ls[j].let { a -> small(a) == true } }) return j
+        return n
+    }
+
+    /** Sayfanın gövde satırlarını döndürür; dipnotlar [notes] listesine eklenir. */
+    fun extract(ls: List<BookCompiler.Line>, section: Int, page: Int): List<BookCompiler.Line> {
+        val s = start(ls)
+        if (s >= ls.size) { open = null; return ls }
+        val body = ls.subList(0, s).toMutableList()
+        class Raw(val n: Int, val lines: ArrayList<String>)
+        val found = ArrayList<Raw>()
+        for (l in ls.subList(s, ls.size)) {
+            val t = l.text; val cur = found.lastOrNull()
+            val sup = supLabel.find(t); val num = numLabel.find(t); val bad = badLabel.find(t)
+            val k = when {
+                sup != null -> supToInt(sup.groupValues[1])
+                num != null -> num.groupValues[1].toInt().takeIf { cur == null || it == cur.n + 1 || it == cur.n && cur.lines.all(String::isBlank) }
+                bad != null -> (cur?.n ?: lastNumber) + 1
+                else -> null
+            }
+            val rest = (sup ?: num)?.groupValues?.get(2) ?: bad?.groupValues?.get(1) ?: t
+            when {
+                k != null && cur != null && k == cur.n -> cur.lines += rest           // numara iki kez okunmuş
+                k != null -> found += Raw(k, arrayListOf(rest))
+                cur != null -> cur.lines += t
+                else -> open?.lines?.add(t) ?: run { body += l }                       // sahipsiz satır kaybolmasın
+            }
+        }
+        if (section != lastSection) lastSection = section
+        // göndermeleri gövdede sırayla bul
+        var at = 0 to 0; val places = arrayOfNulls<Triple<Int, Int, Int>>(found.size)
+        for ((i, r) in found.withIndex()) locate(body, r.n, at)?.let { places[i] = it; at = it.first to it.third }
+        var i0 = 0
+        while (i0 < found.size) { // art arda bulunamayan göndermeler: aradaki bozuk işaret sayısı tutuyorsa sırayla eşleştir
+            if (places[i0] != null) { i0++; continue }
+            var j0 = i0; while (j0 < found.size && places[j0] == null) j0++
+            val from = places.getOrNull(i0 - 1)?.let { it.first to it.third } ?: (0 to 0)
+            val to = places.getOrNull(j0)?.let { it.first to it.second } ?: (body.size to 0)
+            garbled(body, from, to).takeIf { it.size == j0 - i0 }?.forEachIndexed { x, p -> places[i0 + x] = p }
+            i0 = j0
+        }
+        val last = body.indices.lastOrNull { body[it].text.isNotBlank() && body[it].text.last() != '-' }
+        for (i in found.indices.reversed()) { // sondan başa: konumlar kaymasın
+            val id = notes.size + i; val p = places[i]
+            if (id >= MAX) continue
+            if (p != null) body[p.first] = body[p.first].withText(body[p.first].text.let { it.substring(0, p.second) + mark(id) + it.substring(p.third) })
+        }
+        for (i in found.indices) if (places[i] == null && last != null && notes.size + i < MAX) body[last] = body[last].withText(body[last].text + mark(notes.size + i))
+        for ((i, r) in found.withIndex()) notes += BookNote(notes.size, r.n.toString(), section, page, places[i] != null).also { it.lines += r.lines }
+        if (found.isNotEmpty()) { open = notes.last(); lastNumber = found.last().n }
+        return body
+    }
+
+    /** [k] numaralı göndermenin (satır, başlangıç, bitiş) yeri. */
+    private fun locate(ls: List<BookCompiler.Line>, k: Int, from: Pair<Int, Int>): Triple<Int, Int, Int>? {
+        val d = k.toString()
+        val pats = listOf(Regex("(?<![$SUP])${toSup(k)}(?![$SUP])"),
+            Regex("(?<=\\p{L}[.,;:!?…\"”»)\\]'’]{0,3})$d(?![0-9\\p{L}])"), Regex("(?<=[12][0-9]{3}[.,;:)])$d(?![0-9\\p{L}])"))
+        for (p in pats) for (i in from.first until ls.size) {
+            val m = p.find(ls[i].text, if (i == from.first) from.second.coerceAtMost(ls[i].text.length) else 0) ?: continue
+            return Triple(i, m.range.first, m.range.last + 1)
+        }
+        return null
+    }
+
+    /** Tırnak/eğik çizgi gibi okunmuş olabilecek gönderme yerleri. */
+    private fun garbled(ls: List<BookCompiler.Line>, from: Pair<Int, Int>, to: Pair<Int, Int>): List<Triple<Int, Int, Int>> {
+        val r = Regex("(?<=\\p{L}[.,;:]?)['’”\"/°*?](?=\\s|$)"); val all = ArrayList<Triple<Int, Int, Int>>()
+        for (i in from.first..minOf(to.first, ls.lastIndex)) for (m in r.findAll(ls[i].text)) {
+            if (i == from.first && m.range.first < from.second || i == to.first && m.range.first >= to.second) continue
+            val before = ls.subList(maxOf(0, i - 6), i).joinToString(" ") { it.text } + " " + ls[i].text.substring(0, m.range.first)
+            val q = m.value[0]
+            if (q == '?' && ls[i].text[m.range.first - 1].isLetter()) continue
+            if (q in "”\"" && (before.count { it in "“„" } > before.count { it == '”' } || before.count { it == '"' } % 2 == 1)) continue // gerçek kapanış tırnağı
+            all += Triple(i, m.range.first, m.range.last + 1)
+        }
+        return all
+    }
+
+    /** Aynı bölümde numaralar her sayfada yeniden başlıyorsa bölüm içinde sıralı numara verilir. */
+    fun finish(): List<BookNote> {
+        for ((_, g) in notes.groupBy { it.section }) if (g.map { it.label }.distinct().size < g.size) g.forEachIndexed { i, n -> n.label = (i + 1).toString() }
+        return notes.filter { it.text.isNotEmpty() || it.linked }
+    }
+}

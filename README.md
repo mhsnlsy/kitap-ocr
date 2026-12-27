@@ -10,6 +10,7 @@ Android için tamamen çevrimdışı kitap sayısallaştırma uygulaması (Kotli
 - Sayfa yönetimi: küçük resimler, taşı, döndür, sil, ekle, yeniden OCR. İnceleme ekranı: yakınlaştır/kaydır, kelime kutuları, düşük güven vurgusu, düzenlenebilir metin (düzeltmeler yeniden OCR'da korunur).
 - Canlı tarama (CameraX): sayfa sabitlenince çekilir ve okunur; sonuç kullanıcı "Devam et" ya da "Tekrar tara" diyene kadar ekranda kalır. Fotoğraflar galeriye düşmez. Süreli çekim, ISBN barkodu ve kapak çekimi de vardır.
 - Satır/sayfa sonu tireleri sözlükle birleştirilir ("sosyo-ekonomik" gibi gerçek tireler korunur); sayfa numaraları ve yinelenen üst başlıklar akan metne alınmaz; tekrar taranan sayfa işaretlenir, "Tekrar değil, dahil et" kararı kalıcıdır.
+- Dipnotlar sayfa altından tanınır, sonraki sayfaya taşanlar birleştirilir ve EPUB'ın sonundaki "Dipnotlar" bölümüne taşınır; metindeki numara nota, nottaki numara metne bağlıdır.
 - Çıktılar: salt metin EPUB 3 (kesintisiz akış), sayfa düzeninde fotoğrafsız PDF, TXT, HTML, JSON; arşiv için fotoğraflı PDF/EPUB ve görüntü ZIP.
 
 ## Yapı

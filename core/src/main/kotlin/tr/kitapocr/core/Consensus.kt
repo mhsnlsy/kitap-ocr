@@ -85,6 +85,14 @@ object Consensus {
     fun choose(a: WordBox, b: WordBox): WordBox {
         if (a.text == b.text) return a
         val sa = split(a.text); val sb = split(b.text)
+        // Dipnot göndermesi: Paddle üst simgeyi (¹²³) okur, Tesseract onu tırnak ya da eğik çizgi sanır
+        if (b.conf >= 0.4f && Footnotes.hasSup(b.text) && !Footnotes.hasSup(a.text)) {
+            if (sb.core.isEmpty()) return a.copy(text = b.text)
+            val w = if (sa.core == sb.core) sa.core else split(choose(a.copy(text = sa.core), b.copy(text = sb.core)).text).core
+            return a.copy(text = (if (Footnotes.hasSup(sb.lead)) sb.lead else sa.lead) + w + (if (Footnotes.hasSup(sb.trail)) sb.trail else sa.trail))
+        }
+        // "uyandırdı.1": sözcük aynı, Paddle ardındaki gönderme numarasını da görmüş
+        if (b.conf >= 0.5f && sa.core.isNotEmpty() && Regex(Regex.escape(sa.core) + "[.,;:!?)\"”’']{0,2}[0-9]{1,3}").matches(sb.core) && sa.core.last().isLetter()) return a.copy(text = sa.lead + sb.core + sb.trail)
         val bTrust = b.conf >= 0.5f; val aTrust = a.conf >= 0.5f
         val winner: WordBox; val ws: Split; val other: Split; val otherTrust: Boolean
         if (sa.core == sb.core) { winner = a; ws = sa; other = sb; otherTrust = bTrust }

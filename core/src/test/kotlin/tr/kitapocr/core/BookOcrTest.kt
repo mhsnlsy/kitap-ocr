@@ -25,7 +25,8 @@ class BookOcrTest {
                 val b = BookCompiler.compile(BookMeta("İşgal Yıllarında İstanbul", "Emine Karahan", "Boğaziçi Kitapları", "2019"), pages)
                 println("##### $mode"); for (s in b.sections) { println("== ${s.kind} | ${s.title} | ${s.epubType}")
                     for (x in s.blocks) println(when (x) { is Block.Heading -> "  H${x.level} ${x.text} @${x.page}"; is Block.Para -> "  P " + x.pieces.joinToString("") { (if (it.page > 0) "[${it.page}]" else "|") + it.text }
-                        is Block.Lines -> "  L " + x.lines.joinToString(" / "); is Block.TocEntry -> "  T${x.level} ${x.title} … ${x.printed} -> ${x.target}"; is Block.Note -> "  N ${x.text}" }) }
+                        is Block.Lines -> "  L " + x.lines.joinToString(" / "); is Block.TocEntry -> "  T${x.level} ${x.title} … ${x.printed} -> ${x.target}" }.map { c -> if (Footnotes.isMark(c)) "{${b.notes.first { it.id == Footnotes.idOf(c) }.label}}" else c.toString() }.joinToString("")) }
+                b.notes.forEach { println("  N ${it.label} (s${it.page}${if (it.linked) "" else ", yeri belirsiz"}) ${it.text}") }
                 val out = ByteArrayOutputStream(); EpubWriter.writeText(out, b); File(dir, "kitap-$mode.epub").writeBytes(out.toByteArray())
             }
         }
@@ -65,5 +66,52 @@ class BookCompilerTest {
     @Test fun numberedBodyLineIsNotAHeader() {
         val b = BookCompiler.compile(meta, listOf(txt("Giriş\n\nMetin sürüyor ve"), txt("1919 yılında İzmir işgal edildi ve şehirde büyük tepki doğdu.\nSonra devam etti.")))
         assertTrue(b.sections.flatMap { it.blocks }.filterIsInstance<Block.Para>().any { "1919 yılında" in it.text })
+    }
+}
+
+class FootnoteTest {
+    private var li = 0
+    private fun ln(t: String, y: Float, h: Float, cw: Float = .012f, block: Int = 0): List<WordBox> { val id = li++; var x = .1f; return t.split(' ').map { w -> WordBox(w, x, y, w.length * cw, h, .9f, id, block).also { x += (w.length + 1) * cw } } }
+    private fun body(t: String, y: Float) = ln(t, y, .018f)
+    private fun small(t: String, y: Float) = ln(t, y, .014f, .009f, 9)
+    private fun pg(vararg w: List<WordBox>) = w.toList().flatten().let { SourcePage(it, it.toPlainText(), 1000, 1500) }
+    private val meta = BookMeta("Kitap")
+    private fun epub(b: CompiledBook): Map<String, String> { val o = ByteArrayOutputStream(); EpubWriter.writeText(o, b); val m = HashMap<String, String>()
+        java.util.zip.ZipInputStream(o.toByteArray().inputStream()).use { z -> while (true) { val e = z.nextEntry ?: break; m[e.name] = z.readBytes().toString(Charsets.UTF_8) } }; return m }
+
+    private val p1 = arrayOf(body("Şehirde büyük bir tepki uyandırdı.¹ Gazeteler ve belediye", .2f), body("kayıtları aynı günlerde farklı sayılar kullanıyordu.2 Bu yüzden", .23f), body("araştırmacılar 1919 yılını dikkatle ele aldı ve", .26f))
+
+    @Test fun notesGoToEndAndLinkBothWays() {
+        val b = BookCompiler.compile(meta, listOf(pg(*p1, small("¹ Kordon çevresindeki olaylar için gazetelere bakınız.", .8f), small("2 Konsolosluk raporlarındaki ölçü birimleri uyuş-", .82f)),
+            pg(body("belgeleri karşılaştırdı. Sonuç olarak bu dönem bütünüyle", .2f), body("yeniden yorumlandı.³ Kitap böyle sürer ve biter gider.", .23f), small("maz; ayrıntı için arşive bakılmalıdır.", .8f), small("3 age., s. 52, 1923 baskısı.", .82f))))
+        assertEquals(listOf("1 Kordon çevresindeki olaylar için gazetelere bakınız.", "2 Konsolosluk raporlarındaki ölçü birimleri uyuşmaz; ayrıntı için arşive bakılmalıdır.", "3 age., s. 52, 1923 baskısı."), b.notes.map { "${it.label} ${it.text}" })
+        assertTrue(b.notes.all { it.linked }); val m = epub(b); val x = m.filterKeys { it.matches(Regex(".*s\\d+.xhtml")) }.values.joinToString("")
+        assertTrue("uyandırdı.<a class=\"ref\"" in x && "kullanıyordu.<a class=\"ref\"" in x, x); assertTrue("Kordon" !in x && "arşive" !in x)
+        assertTrue("ele aldı ve <span" in x && "</span>belgeleri karşılaştırdı" in x, x) // araya dipnot girmez
+        val n = m.getValue("OEBPS/notlar.xhtml"); for (i in 0..2) { assertTrue("id=\"n$i\"" in n && Regex("href=\"s\\d+\\.xhtml#r$i\"").containsMatchIn(n)); assertTrue("href=\"notlar.xhtml#n$i\"" in x && "id=\"r$i\"" in x) }
+        assertTrue(m.getValue("OEBPS/content.opf").substringAfter("<spine>").trim().lines().filter { "itemref" in it }.last().contains("notlar"))
+    }
+    @Test fun repeatedNumbersAreRenumberedPerChapter() {
+        fun p(t: String) = pg(body("$t anlatılan olaylar burada sona erdi.¹ Sonra yeni dönem", .2f), body("başladı ve herkes buna kısa sürede alıştı gitti.", .23f), small("1 $t için ayrıntılı kaynakçaya bakınız.", .85f))
+        assertEquals(listOf("1", "2"), BookCompiler.compile(meta, listOf(p("Birincide"), p("İkincide"))).notes.map { it.label })
+    }
+    @Test fun lostReferenceIsStillReachable() {
+        val b = BookCompiler.compile(meta, listOf(pg(body("Numarası okunamayan bir cümle burada yer alıyor ve", .2f), body("ikinci satırda metin bütünüyle sona eriyor artık.", .23f), small("1 Bu notun yeri okunamadı ama kaybolmamalı.", .85f))))
+        assertEquals(listOf(false), b.notes.map { it.linked }); assertTrue(epub(b).values.any { "eriyor artık.<a class=\"ref\"" in it })
+    }
+    @Test fun bodyNumbersAndListsAreNotNotes() {
+        val b = BookCompiler.compile(meta, listOf(pg(*p1, body("1 Birinci madde aynı puntoyla gövdede yazılmıştır.", .8f), body("2 İkinci madde de aynı puntoyla gövdede durur.", .83f))))
+        assertTrue(b.notes.isEmpty()); assertTrue(b.sections.flatMap { it.blocks }.filterIsInstance<Block.Para>().any { "Birinci madde" in it.text })
+    }
+    @Test fun editedPageKeepsNotes() {
+        val b = BookCompiler.compile(meta, listOf(SourcePage(emptyList(), "Uzun bir cümle burada bitti.¹ Sonra metin sürüp gitti ve bitti.\n\n1 Bkz. Akşin, s. 4.", 1000, 1500, true)))
+        assertEquals(listOf("Bkz. Akşin, s. 4."), b.notes.map { it.text })
+    }
+    @Test fun hybridKeepsSuperscriptFromPaddle() {
+        fun w(t: String, c: Float) = WordBox(t, .1f, .1f, .1f, .02f, c)
+        assertEquals("uyguluyordu.¹", Consensus.choose(w("uyguluyordu.'", .9f), w("uyguluyordu.¹", .8f)).text)
+        assertEquals("oldu,²", Consensus.choose(w("oldu,”", .9f), w("oldu,²", .8f)).text)
+        assertEquals("1919'da⁴", Consensus.choose(w("1919'da/", .9f), w("1919'da⁴", .8f)).text)
+        assertEquals("sıkı³", Consensus.choose(w("sıkı", .9f), w("siki³", .8f)).text)
     }
 }

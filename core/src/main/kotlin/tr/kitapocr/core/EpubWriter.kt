@@ -141,8 +141,9 @@ h1 + p, h2 + p { text-indent: 0; }
 .toc p { text-indent: 0; text-align: left; margin: 0.35em 0; }
 .toc p.l2 { margin-left: 1.5em; }
 .toc a { text-decoration: none; color: inherit; }
-aside { font-size: 0.85em; margin: 0.8em 0; }
-aside p { text-indent: 0; }
+a.ref { text-decoration: none; }
+sup { font-size: 0.7em; line-height: 0; }
+.notes p { text-indent: 0; text-align: left; margin: 0 0 0.6em; font-size: 0.92em; }
 """.trimStart()
 
     /** Yalnızca metinden oluşan, yeniden akışlı EPUB 3; bölümleri [BookCompiler] belirler. */
@@ -161,6 +162,13 @@ aside p { text-indent: 0; }
             parts += Part(s, cur, first)
         }
         fun name(i: Int) = "s%04d.xhtml".fmt(i + 1)
+        val notes = book.notes.associateBy { it.id }; val refFile = HashMap<Int, String>()
+        /** Metni kaçışlar; dipnot işaretlerini kitabın sonundaki nota giden bağlantıya çevirir. */
+        fun rich(t: String, file: String): String {
+            val e = xmlEscape(t); if (e.none(Footnotes::isMark)) return e
+            return buildString { for (c in e) if (!Footnotes.isMark(c)) append(c) else notes[Footnotes.idOf(c)]?.let { n ->
+                refFile[n.id] = file; append("<a class=\"ref\" epub:type=\"noteref\" role=\"doc-noteref\" id=\"r${n.id}\" href=\"notlar.xhtml#n${n.id}\"><sup>${xmlEscape(n.label)}</sup></a>") } }
+        }
         val pageFile = java.util.TreeMap<Int, String>()
         parts.forEachIndexed { i, p -> for (b in p.blocks) when (b) {
             is Block.Para -> b.pieces.forEach { if (it.page > 0) pageFile.putIfAbsent(it.page, name(i)) }
@@ -191,11 +199,10 @@ $body</body></html>
             val type = if (s.kind == SectionKind.TOC) "" else " epub:type=\"${s.epubType}\""
             b.append("<section$type$cls>\n")
             for (x in part.blocks) when (x) {
-                is Block.Heading -> { val id = "h${++hId}"; b.append("<h${x.level} id=\"$id\">").append(mark(x.page)).append(xmlEscape(x.text)).append("</h${x.level}>\n")
-                    if (x.level > 1) subs.append("<li><a href=\"${name(i)}#$id\">").append(xmlEscape(x.text)).append("</a></li>\n") }
-                is Block.Para -> { val t = x.pieces.joinToString(" ") { mark(it.page) + xmlEscape(it.text) }
+                is Block.Heading -> { val id = "h${++hId}"; b.append("<h${x.level} id=\"$id\">").append(mark(x.page)).append(rich(x.text, name(i))).append("</h${x.level}>\n")
+                    if (x.level > 1) subs.append("<li><a href=\"${name(i)}#$id\">").append(xmlEscape(Footnotes.plain(x.text))).append("</a></li>\n") }
+                is Block.Para -> { val t = x.pieces.joinToString(" ") { mark(it.page) + rich(it.text, name(i)) }
                     if (x.text.isBlank()) b.append("<div>$t</div>\n") else b.append("<p>$t</p>\n") }
-                is Block.Note -> b.append("<aside epub:type=\"footnote\"><p>").append(xmlEscape(x.text)).append("</p></aside>\n")
                 is Block.Lines -> if (s.kind == SectionKind.TITLE) {
                     // kitap adı: iç kapaktaki en büyük satırlar; punto farkı yoksa Künye'deki adla eşleşenler
                     val want = BookCompiler.fold(meta.title)
@@ -210,6 +217,18 @@ $body</body></html>
             b.append("</section>\n")
             zip.putDeflated("OEBPS/" + name(i), doc(s.title, b.toString()))
             if (part.first) nav.append("<li><a href=\"${name(i)}\">").append(xmlEscape(s.title)).append("</a>").append(if (subs.isEmpty()) "" else "<ol>\n$subs</ol>").append("</li>\n")
+        }
+        // 2) Dipnotlar en sonda, bölüm bölüm; numaraya dokununca metindeki yerine dönülür
+        if (book.notes.isNotEmpty()) {
+            val b = StringBuilder("<section epub:type=\"endnotes\" role=\"doc-endnotes\" class=\"notes\">\n<h1>Dipnotlar</h1>\n")
+            var owner: Section? = null
+            for (n in book.notes) {
+                val o = book.noteOwner[n.id]; if (o != null && o !== owner) { owner = o; b.append("<h2>").append(xmlEscape(o.title)).append("</h2>\n") }
+                val back = refFile[n.id]?.let { "$it#r${n.id}" }
+                b.append("<p id=\"n${n.id}\">").append(if (back != null) "<a role=\"doc-backlink\" href=\"$back\">${xmlEscape(n.label)}.</a> " else "${xmlEscape(n.label)}. ").append(xmlEscape(n.text)).append("</p>\n")
+            }
+            zip.putDeflated("OEBPS/notlar.xhtml", doc("Dipnotlar", b.append("</section>\n").toString()))
+            nav.append("<li><a href=\"notlar.xhtml\">Dipnotlar</a></li>\n")
         }
         val pageList = pageFile.filterKeys { it in written }.entries.joinToString("") { (p, f) -> "<li><a href=\"$f#p$p\">$p</a></li>\n" }
         zip.putDeflated("OEBPS/nav.xhtml", doc(meta.title.ifBlank { "Adsız kitap" }, "<nav epub:type=\"toc\"><h1>İçindekiler</h1><ol>\n$nav</ol></nav>\n" +
@@ -227,7 +246,9 @@ $body</body></html>
         validDate(meta.year)?.let { opf.append("<dc:date>$it</dc:date>\n") }
         opf.append("<meta property=\"dcterms:modified\">$modified</meta>\n</metadata>\n<manifest>\n<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n<item id=\"css\" href=\"text.css\" media-type=\"text/css\"/>\n")
         parts.indices.forEach { opf.append("<item id=\"s${it + 1}\" href=\"${name(it)}\" media-type=\"application/xhtml+xml\"/>\n") }
+        if (book.notes.isNotEmpty()) opf.append("<item id=\"notlar\" href=\"notlar.xhtml\" media-type=\"application/xhtml+xml\"/>\n")
         opf.append("</manifest>\n<spine>\n"); parts.indices.forEach { opf.append("<itemref idref=\"s${it + 1}\"/>\n") }
+        if (book.notes.isNotEmpty()) opf.append("<itemref idref=\"notlar\"/>\n")
         opf.append("</spine>\n</package>\n")
         zip.putDeflated("OEBPS/content.opf", opf.toString().toByteArray(Charsets.UTF_8))
         zip.finish(); zip.flush()

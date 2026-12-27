@@ -15,21 +15,27 @@ sealed class Block {
     /** Satır düzeni korunan metin (iç kapak, künye). */
     class Lines(val lines: List<String>, val page: Int, val big: Set<Int> = emptySet()) : Block()
     class TocEntry(val title: String, val printed: String, val level: Int, val page: Int) : Block() { var target: Int = 0 }
-    class Note(val text: String) : Block()
 }
 
-class Section(val kind: SectionKind, var title: String, val blocks: MutableList<Block> = ArrayList(), val epubType: String = kind.epubType)
+class Section(val kind: SectionKind, title: String, val blocks: MutableList<Block> = ArrayList(), val epubType: String = kind.epubType) {
+    /** Dipnot işaretinden arındırılmış başlık. */
+    var title: String = Footnotes.plain(title).trim()
+}
 
 /** Tek OCR'ın derlenmiş hâli. EPUB bu yapıdan, PDF aynı kitabın aynı sayfalarından üretilir. */
-class CompiledBook(val meta: BookMeta, val sections: List<Section>, val pageCount: Int)
+class CompiledBook(val meta: BookMeta, val sections: List<Section>, val pageCount: Int, val notes: List<BookNote> = emptyList()) {
+    internal var noteOwner: Map<Int, Section?> = emptyMap()
+}
 
 /**
  * OCR sayfalarını kitaba dönüştürür: iç kapak, yayınevi/künye, içindekiler, önsöz ve bölümler ayrılır; üst başlık ve sayfa numaraları
- * atılır; sayfa sınırını aşan paragraf ve sözcükler birleşir; dipnotlar bölündükleri paragrafın arkasına alınır.
+ * atılır; sayfa sınırını aşan paragraf ve sözcükler birleşir; dipnotlar ayrılıp kitabın sonuna, metindeki numaralarına bağlı olarak gider.
  */
 object BookCompiler {
     // ------------------------------------------------------------------ satırlar
-    internal class Line(val text: String, val block: Int, val x0: Float, val x1: Float, val y0: Float, val y1: Float, var rel: Float = 1f)
+    internal class Line(val text: String, val block: Int, val x0: Float, val x1: Float, val y0: Float, val y1: Float, var rel: Float = 1f) {
+        fun withText(t: String) = Line(t, block, x0, x1, y0, y1, rel)
+    }
 
     /** Türkçe harf ve noktalama farklarını yok sayan karşılaştırma anahtarı ("ÖNSÖz" = "Önsöz"). */
     internal fun fold(s: String): String = buildString {
@@ -48,7 +54,7 @@ object BookCompiler {
     private fun lines(p: SourcePage): List<Line> {
         if (p.edited || p.words.isEmpty()) {
             var b = 0
-            return p.text.trim().lines().mapNotNull { l -> if (l.isBlank()) { b++; null } else Line(l.trim(), b, 0f, 0f, .5f, .5f) }
+            return p.text.trim().lines().mapNotNull { l -> if (l.isBlank()) { b++; null } else Line(Footnotes.plain(l.trim()), b, 0f, 0f, .5f, .5f) }
         }
         val out = ArrayList<Line>(); var cur = ArrayList<WordBox>()
         fun flush() { if (cur.isNotEmpty()) out += toLine(cur); cur = ArrayList() }
@@ -61,7 +67,7 @@ object BookCompiler {
     private fun toLine(ws: List<WordBox>): Line {
         // eğik satırda kutu yüksekliği şişmesin: sözcük yüksekliklerinin üst değeri
         val top = ws.minOf { it.y }; val hh = ws.maxOf { it.h }
-        return Line(ws.joinToString(" ") { it.text }, ws[0].block, ws.minOf { it.x }, ws.maxOf { it.x + it.w }, top, top + hh)
+        return Line(Footnotes.plain(ws.joinToString(" ") { it.text }), ws[0].block, ws.minOf { it.x }, ws.maxOf { it.x + it.w }, top, top + hh)
     }
 
     // ------------------------------------------------------------------ içindekiler
@@ -167,9 +173,8 @@ object BookCompiler {
         val used = HashSet<String>()
         // kısa satırlı sayfalarda (liste, kısaltmalar) satır sonunu tanımak için kitabın olağan satır genişliği
         val bookWidth = body.indices.filter { kinds[it] == SectionKind.BODY && body[it].size >= 5 }.map { i -> body[i].maxOf { it.x1 } - body[i].minOf { it.x0 } }.sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] }
-        val note = ArrayList<Block.Note>()
+        val foot = Footnotes()
         fun sec(kind: SectionKind, title: String, type: String = kind.epubType) = Section(kind, title, epubType = type).also { sections += it }
-        fun flushNotes() { if (note.isNotEmpty()) { sections.last().blocks += note.toList(); note.clear() } }
 
         for (i in pages.indices) {
             val n = i + 1
@@ -192,26 +197,27 @@ object BookCompiler {
                     s.blocks += tocs[i]!!.entries
                 }
                 SectionKind.BODY -> {
-                    val ls = body[i]
+                    // yeni bölüm bu sayfada başlıyorsa dipnotlar ona aittir
+                    val starts = headingAt(body[i], titles, used, pages[i].edited) != null || sections.lastOrNull()?.kind != SectionKind.BODY
+                    val ls = foot.extract(body[i], if (starts) sections.size else sections.size - 1, n)
                     var k = headingAt(ls, titles, used, pages[i].edited)
                     if (k != null) {
-                        flushNotes()
                         used += fold(k.first); sec(SectionKind.BODY, k.first, k.third).blocks += Block.Heading(k.first, 1, n)
                     } else { if (sections.lastOrNull()?.kind != SectionKind.BODY) sec(SectionKind.BODY, "Metin"); k = Triple("", 0, "") }
-                    addBody(sections.last(), ls.drop(k.second), if (k.second > 0) 0 else n, titles, used, note, bookWidth) { flushNotes() }
+                    addBody(sections.last(), ls.drop(k.second), if (k.second > 0) 0 else n, titles, used, bookWidth)
                 }
             }
         }
-        if (sections.isNotEmpty()) flushNotes()
         // ilk gövde bölümünün başlığı yoksa kitabın adını taşısın
         sections.filter { it.kind == SectionKind.BODY && it.title == "Metin" }.forEach { it.title = meta.title.ifBlank { "Metin" } }
+        val notes = foot.finish(); val owner = notes.associate { it.id to sections.getOrNull(it.section) }
         if (sections.none { it.kind == SectionKind.TITLE }) titleFromMeta(meta)?.let { sections.add(0, it) }
         linkToc(entries, sections, pages.size)
         // Kitaba ad verilmemişse iç kapaktaki büyük satırlardan alınır
         val guess = sections.filter { it.kind == SectionKind.TITLE }.flatMap { it.blocks }.filterIsInstance<Block.Lines>().filter { it.big.isNotEmpty() }
             .maxByOrNull { it.lines.size }?.let { b -> b.big.sorted().joinToString(" ") { b.lines[it] } }
         val m = if (unnamed(meta.title) && !guess.isNullOrBlank()) meta.copy(title = guess) else meta
-        return CompiledBook(m, sections, pages.size)
+        return CompiledBook(m, sections, pages.size, notes).also { it.noteOwner = owner }
     }
 
     private fun unnamed(t: String) = t.isBlank() || t == "Adsız kitap" || t == "Yeni kitap"
@@ -282,10 +288,9 @@ object BookCompiler {
     }
     private fun blockSize(ls: List<Line>, i: Int) = ls.count { it.block == ls[i].block }
 
-    private val noteStart = Regex("^(?:[0-9]{1,3}[.)]?|[*\\u2020]|[\\u00B9\\u00B2\\u00B3\\u2070-\\u2079]+)\\s*\\p{Lu}.*", RegexOption.DOT_MATCHES_ALL)
     private const val ENDS = ".!?…:»”\")"
 
-    private fun addBody(s: Section, ls: List<Line>, firstPage: Int, titles: Set<String>, used: MutableSet<String>, notes: MutableList<Block.Note>, bookWidth: Float, flushNotes: () -> Unit) {
+    private fun addBody(s: Section, ls: List<Line>, firstPage: Int, titles: Set<String>, used: MutableSet<String>, bookWidth: Float) {
         val groups = ArrayList<MutableList<Line>>()
         val left = ls.minOfOrNull { it.x0 } ?: 0f; val right = ls.maxOfOrNull { it.x1 } ?: 0f; val width = maxOf(right - left, bookWidth)
         /** Motor aynı bloğa koysa da yeni paragraf: önceki satır kısa bitmiş (liste, paragraf sonu) ya da bu satır içeriden başlıyor. */
@@ -293,20 +298,15 @@ object BookCompiler {
             if (width < .3f) return false
             val c = l.text.first { !it.isWhitespace() }; val fresh = c.isUpperCase() || c.isDigit() || c in "“\"«—–-•*"
             val shortEnd = p.x1 < left + .9f * width; val indent = l.x0 - left
-            return fresh && (shortEnd || indent in .022f..(.15f) && p.text.last() in ENDS && l.x0 - p.x0 > .015f)
+            return fresh && (shortEnd || indent in .022f..(.15f) && Footnotes.plain(p.text).last() in ENDS && l.x0 - p.x0 > .015f)
         }
         for (l in ls) if (groups.isNotEmpty() && groups.last().last().let { it.block == l.block && !breaks(it, l) }) groups.last().add(l) else groups.add(mutableListOf(l))
         var page = firstPage
         if (groups.isEmpty()) { if (page > 0) s.blocks += Block.Para(mutableListOf(Block.Piece(page, ""))); return }
-        // dipnotlar: sayfa sonundaki, numarayla başlayan ve daha küçük puntolu bloklar
-        val medH = ls.map { it.y1 - it.y0 }.sorted().let { it[it.size / 2] }
-        var end = groups.size
-        while (end > 1) { val g = groups[end - 1]; val h = g.map { it.y1 - it.y0 }.sorted()[g.size / 2]
-            if (g[0].y0 > .55f && noteStart.matches(g[0].text) && h <= medH * .92f) end-- else break }
-        for ((gi, g) in groups.subList(0, end).withIndex()) {
+        for (g in groups) {
             val f = fold(g.joinToString(" ") { it.text })
             if (g.size <= 2 && f.length >= 3 && f !in used && titles.any { similar(it, f) }) {
-                flushNotes(); used += f; s.blocks += Block.Heading(g.joinToString(" ") { it.text }, 2, page); page = 0; continue
+                used += f; s.blocks += Block.Heading(g.joinToString(" ") { it.text }, 2, page); page = 0; continue
             }
             val txt = Dehyphenate.apply(g.joinToString("\n") { it.text }).replace(Regex("\\s*\n\\s*"), " ").trim()
             val prev = s.blocks.lastOrNull() as? Block.Para; val pt = prev?.pieces?.lastOrNull()?.text.orEmpty()
@@ -317,14 +317,11 @@ object BookCompiler {
                     prev.pieces[prev.pieces.lastIndex] = Block.Piece(prev.pieces.last().page, joined[0])
                     if (joined[1].isNotEmpty() || page > 0) prev.pieces += Block.Piece(page, joined[1])
                 }
-                pt.isNotEmpty() && prev != null && pt.last() !in ENDS && txt.first().isLowerCase() -> prev.pieces += Block.Piece(page, txt)
-                else -> { if (gi == 0 || prev == null) flushNotes(); s.blocks += Block.Para(mutableListOf(Block.Piece(page, txt))) }
+                pt.isNotEmpty() && prev != null && Footnotes.plain(pt).trim().let { it.isNotEmpty() && it.last() !in ENDS } && txt.first().isLowerCase() -> prev.pieces += Block.Piece(page, txt)
+                else -> s.blocks += Block.Para(mutableListOf(Block.Piece(page, txt)))
             }
             page = 0
         }
-        // önceki sayfanın dipnotları paragraf tamamlandıktan sonra girer
-        if (notes.isNotEmpty()) { val at = s.blocks.indexOfLast { it is Block.Para && it.pieces.any { p -> p.page > 0 } }; if (at >= 0) { s.blocks.addAll(at + 1, notes); notes.clear() } }
-        for (g in groups.subList(end, groups.size)) notes += Block.Note(Dehyphenate.apply(g.joinToString("\n") { it.text }).replace('\n', ' '))
     }
 
     /** İçindekiler satırlarını bölümlere bağlar; adı bulunamayanlar basılı sayfa numarası kaymasından hesaplanır. */
