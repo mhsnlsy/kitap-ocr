@@ -16,7 +16,12 @@ N="$D/native"; if [ ! -d "$N/tesseract-5.5.0" ]; then mkdir -p "$N"
   get http://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/tesseract_5.5.0.orig.tar.gz "$D/indir/tess.tgz" f2fb34ca035b6d087a42875a35a7a5c4155fa9979c6132365b1e5a28ebc3fc11
   get http://archive.ubuntu.com/ubuntu/pool/universe/l/leptonlib/leptonlib_1.84.1.orig.tar.gz "$D/indir/lept.tgz" 2b3e1254b1cca381e77c819b59ca99774ff43530209b9aeb511e1d46588a64f6
   tar xzf "$D/indir/tess.tgz" -C "$N"; tar xzf "$D/indir/lept.tgz" -C "$N"; fi
-if [ ! -d "$D/onnxruntime.xcframework" ]; then curl -fsSL --retry 4 https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.20.0.zip -o "$D/indir/ort.zip"; shasum -a 256 "$D/indir/ort.zip"; unzip -qo "$D/indir/ort.zip" -d "$D"; fi
+# Microsoft'un resmî NuGet paketindeki iOS kütüphanesi
+if [ ! -d "$D/onnxruntime.xcframework" ]; then
+  curl -fsSL --retry 4 https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.20.0/microsoft.ml.onnxruntime.1.20.0.nupkg -o "$D/indir/ort.nupkg"; shasum -a 256 "$D/indir/ort.nupkg"
+  unzip -qo "$D/indir/ort.nupkg" 'runtimes/ios/*' 'build/native/include/*' -d "$D/ort"; unzip -qo "$D/ort/runtimes/ios/native/onnxruntime.xcframework.zip" -d "$D"
+  find "$D/onnxruntime.xcframework" | head -40; rm "$D/indir/ort.nupkg"
+fi
 if [ "$KIND" = device ]; then SDK=iphoneos; T=IosArm64; F=iosArm64; else SDK=iphonesimulator; T=IosSimulatorArm64; F=iosSimulatorArm64; fi
 cmake -S "$ROOT/app/src/main/cpp" -B "$D/tess-$SDK" -G Ninja -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_BUILD_TYPE=Release -DNATIVE_SRC="$N" > /dev/null
 cmake --build "$D/tess-$SDK"

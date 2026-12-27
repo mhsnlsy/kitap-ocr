@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: actions/cache@v4
-        with: { path: "~/.konan\n~/.gradle/caches\nios/parcalar/indir\nios/parcalar/tess-iphonesimulator\nios/parcalar/tess-iphoneos\nios/parcalar/native\nios/parcalar/onnxruntime.xcframework", key: "ios-1-${{ hashFiles('app/src/main/cpp/*', 'ios/hazirla.sh') }}" }
+        with: { path: "~/.konan\n~/.gradle/caches\nios/parcalar/indir\nios/parcalar/tess-iphonesimulator\nios/parcalar/tess-iphoneos\nios/parcalar/native\nios/parcalar/ort\nios/parcalar/onnxruntime.xcframework", key: "ios-2-${{ hashFiles('app/src/main/cpp/*', 'ios/hazirla.sh') }}" }
       - run: xcodebuild -version; which cmake ninja xcodegen || brew install cmake ninja xcodegen
       - run: ios/hazirla.sh simulator
       - run: cd ios && xcodegen generate
