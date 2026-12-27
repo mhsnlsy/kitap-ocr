@@ -53,3 +53,9 @@ Android testleri (Room/SQLite, Robolectric): `./gradlew :app:testDebugUnitTest`
 - `core/PagePrep.kt`: metin tespit haritasından satır izleme (`LineTracer`), silindirik sayfa modeliyle düzleştirme (`Dewarp`), çift sayfa ayırma (`PagePrep.findSplit`), kenardan giren parmağı kapatma (`FingerRemover`). Hepsi türev kopyada çalışır; özgün fotoğraf değişmez.
 - Parmağın altında kalan yazı geri getirilemez; uygulama bunu sayfada uyarı olarak gösterir.
 - Sentetik ölçüm: `python3 scripts/gen_spread.py KLASÖR`, sonra `KITAPOCR_SPREAD=KLASÖR KITAPOCR_MODELS=... ./gradlew :core:jvmTest --tests '*PagePrepTest*'`.
+
+## iPhone sürümü
+
+- `core/` Kotlin Multiplatform'dur: Android ve iPhone aynı metin/görüntü işleme kodunu kullanır. `ios/` SwiftUI uygulamasıdır (iOS 15+).
+- Mac'te: `ios/hazirla.sh simulator|device`, ardından `cd ios && xcodegen generate`. Modeller, ONNX Runtime ve Tesseract betikle indirilir ve derlenir.
+- GitHub Actions "iPhone" iş akışı simülatörde uçtan uca test eder, ekran görüntüsü alır ve aygıt derlemesini dener.

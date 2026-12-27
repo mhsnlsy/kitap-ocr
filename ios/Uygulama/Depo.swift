@@ -105,7 +105,7 @@ final class Depo: ObservableObject {
 
 struct Ayarlar {
     private static let d = UserDefaults.standard
-    static func kur() { d.register(defaults: ["yon": true, "duz": true, "ayir": true, "parmak": true, "numara": true, "motor": 0, "tekrarUyar": true]) }
+    static func kur() { d.register(defaults: ["yon": true, "duz": true, "ayir": true, "parmak": true, "numara": true, "motor": ProcessInfo.processInfo.physicalMemory < 2_800_000_000 ? 1 : 0, /* 2 GB'lık eski telefonlarda hızlı */ "tekrarUyar": true]) }
     static var yon: Bool { d.bool(forKey: "yon") }
     static var duz: Bool { d.bool(forKey: "duz") }
     static var ayir: Bool { d.bool(forKey: "ayir") }

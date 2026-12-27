@@ -69,8 +69,9 @@ final class Motor: ObservableObject {
             do {
                 try autoreleasepool {
                     let m = try self.motor(); let t0 = CACurrentMediaTime()
+                    let eski = ProcessInfo.processInfo.physicalMemory < 2_800_000_000
                     let yatay = (Goruntu.oku(kaynak, kenar: 64)).map { $0.width > $0.height } ?? false
-                    guard let g = Goruntu.oku(kaynak, kenar: ayir != 1 && yatay ? 3800 : 2800), var ham = Goruntu.ham(g, m) else { throw Hata.goruntu }
+                    guard let g = Goruntu.oku(kaynak, kenar: ayir != 1 && yatay ? (eski ? 3000 : 3800) : (eski ? 2200 : 2800)), var ham = Goruntu.ham(g, m) else { throw Hata.goruntu }
                     if s.ceyrek != 0 { ham = IosCore.shared.rotated(img: ham, quarters: Int32(s.ceyrek)) }
                     let h = try m.prepare(src: ham, orient: yon, spread: ayir, flatten: duz, finger: parmak)
                     let resimler = h.images.compactMap { Goruntu.resim($0) }

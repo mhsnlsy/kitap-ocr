@@ -34,9 +34,6 @@ class OrtakTest {
         k("[.\\u2026\\u00B7\\u2022_\\-\\u2013\\u2014,:;'\u2019~*]+", "a…–—b" to "…–—")
         k("(?<= )[.\u2026\u00B7\u2022_,]+(?=[0-9]{1,4}$)", "Giriş ..12" to "..")
         k("^(?:([0-9]{1,4})\\b\\W*(.*\\p{L}.*)|(.*\\p{L}.*?)\\W*\\b([0-9]{1,4}))$", "12 İşgal Yılları" to "12 İşgal Yılları", "Şehir ğ 45" to "Şehir ğ 45")
-        k("^([\u00B9\u00B2]{1,3})[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\"“«(\\[]*(.*)$", "\u00B2 Bkz." to "\u00B2 Bkz.")
-        k("^([0-9]{1,3})(?![0-9])[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\"“«(\\[]*(.*)$", "12. Bkz. s. 4" to "12. Bkz. s. 4")
-        k("^[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\\s\"“«(\\[\\-\u2013\u2014]{1,2}\\s+(\\p{L}.*)$", "* Çeviren" to "* Çeviren", "— Evet" to null)
         k("(?<=\\p{L}[.,;:!?…\"”»)\\]'’]{0,3})2(?![0-9\\p{L}])", "kağıt.2 son" to "2", "a.25" to null)
         k("(?<=[12][0-9]{3}[.,;:)])3(?![0-9\\p{L}])", "1919.3" to "3")
         k("(?<=\\p{L}[.,;:]?)['’”\"/°*?](?=\\s|$)", "yıl.* son" to "*")
@@ -48,5 +45,22 @@ class OrtakTest {
         for (f in listOf({ Footnotes.toString() }, { BookCompiler.toString() }, { Dehyphenate.toString() }, { PageNumbers.toString() }, { RunningHeaders.toString() }, { TextSimilarity.toString() }, { Consensus.toString() }))
             try { f() } catch (e: Throwable) { var c: Throwable? = e; while (c != null) { bad += "sınıf: $c"; c = c.cause } }
         assertTrue(bad.isEmpty(), bad.joinToString("\n"))
+    }
+
+    @Test fun dipnot() {
+        fun sayfa(govde: List<String>, not: List<String>): SourcePage { val w = ArrayList<WordBox>()
+            fun satir(l: String, y: Float, h: Float, no: Int, blok: Int) { val k = l.split(' '); var x = .1f; for (t in k) { val g = t.length * h * .62f; w += WordBox(t, x, y, g, h, .95f, no, blok); x += g + h * .3f } }
+            govde.forEachIndexed { i, l -> satir(l, .1f + i * .035f, .02f, i, 0) }; not.forEachIndexed { i, l -> satir(l, .8f + i * .022f, .014f, 100 + i, 1) }
+            return SourcePage(w, w.toPlainText(), 1000, 1500) }
+        val g = "Bu sayfada anlatılan olaylar İstanbul tarihinin önemli dönemlerinden"
+        val b = BookCompiler.compile(BookMeta("Deneme", identifier = "urn:x"), listOf(
+            sayfa(listOf(g, "birine aittir.1 Kentin sokaklarında yaşayan insanların gündelik", g, g, "hayatını anlatır.2 Belgeler çoktur ve sonrası da böyledir.", g, g), listOf("1 Bkz. Criss, İşgal Altında İstanbul, s. 45.", "2 BOA, Dahiliye Nezareti, dosya 12.")),
+            sayfa(listOf(g, "— Evet, dedi yaşlı adam ve sustu.", g, g, g), emptyList())))
+        assertEquals(listOf("Bkz. Criss, İşgal Altında İstanbul, s. 45.", "BOA, Dahiliye Nezareti, dosya 12."), b.notes.map { it.text })
+        val o = StringBuilder(); EpubWriter.writeText(object : OutStream() { override fun write(b: Int) {}
+            override fun write(b: ByteArray) {}
+            override fun write(b: ByteArray, off: Int, len: Int) {} }, b)
+        for (s in b.sections) for (x in s.blocks) o.append(if (x is Block.Para) x.pieces.joinToString("") { it.text } else "").append('\n')
+        assertTrue("— Evet, dedi" in o, o.toString()); assertEquals(2, o.count { Footnotes.isMark(it) }, o.toString())
     }
 }

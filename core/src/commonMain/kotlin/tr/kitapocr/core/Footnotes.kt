@@ -25,9 +25,15 @@ internal class Footnotes {
         fun hasSup(s: String) = s.any { it in SUP }
         private fun supToInt(s: String) = s.map { '0' + SUP.indexOf(it) }.joinToString("").toIntOrNull()
         private fun toSup(n: Int) = n.toString().map { SUP[it - '0'] }.joinToString("")
-        private val supLabel = Regex("^([$SUP]{1,3})[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\"“«(\\[]*(.*)$")
-        private val numLabel = Regex("^([0-9]{1,3})(?![0-9])[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\"“«(\\[]*(.*)$")
-        private val badLabel = Regex("^[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\\s\"“«(\\[\\-\u2013\u2014]{1,2}\\s+(\\p{L}.*)$")
+        /** Numaradan sonraki noktalama atlanır; harf, rakam ya da açılış tırnağı/ayracı metnin başıdır. */
+        private fun body(t: String): String { val i = t.indexOfFirst { it.isLetterOrDigit() || it in SUP || it in "\"“«([" }; return if (i < 0) "" else t.substring(i) }
+        // Olumsuz karakter kümeleri iPhone'un düzenli ifade motorunda farklı davrandığından ayrıştırma elle yapılır
+        internal fun supLabel(t: String): Pair<String, String>? { val n = t.takeWhile { it in SUP }.take(3); return if (n.isEmpty()) null else n to body(t.substring(n.length)) }
+        internal fun numLabel(t: String): Pair<String, String>? { val n = t.takeWhile { it in '0'..'9' }; return if (n.length !in 1..3) null else n to body(t.substring(n.length)) }
+        internal fun badLabel(t: String): String? {
+            val n = t.takeWhile { !it.isWhitespace() }; if (n.length !in 1..2 || n.any { it.isLetterOrDigit() || it in SUP || it in "\"“«([-–—" }) return null
+            return t.substring(n.length).trimStart().takeIf { it.firstOrNull()?.isLetter() == true }
+        }
     }
 
     private fun charW(l: BookCompiler.Line) = if (l.text.length < 12) 0f else (l.x1 - l.x0) / l.text.length
@@ -37,8 +43,8 @@ internal class Footnotes {
         val n = ls.size
         if (ls.all { it.x1 <= it.x0 }) { // elle düzeltilmiş sayfa: konum yok, yalnızca göndermesi metinde bulunan numaralı son paragraflar
             var s = n
-            for (i in n - 1 downTo 1) if (ls[i].block != ls[i - 1].block || ls[i - 1].text.let { supLabel.matches(it) || numLabel.matches(it) }) {
-                val k = supLabel.find(ls[i].text)?.let { supToInt(it.groupValues[1]) } ?: numLabel.find(ls[i].text)?.groupValues?.get(1)?.toInt()
+            for (i in n - 1 downTo 1) if (ls[i].block != ls[i - 1].block || ls[i - 1].text.let { supLabel(it) != null || numLabel(it) != null }) {
+                val k = supLabel(ls[i].text)?.let { supToInt(it.first) } ?: numLabel(ls[i].text)?.first?.toInt()
                 if (k != null && locate(ls.subList(0, i), k, 0 to 0) != null) s = i else if (ls[i].block != ls[i - 1].block) break
             }
             return s
@@ -51,12 +57,12 @@ internal class Footnotes {
         for (j in maxOf(i, 1) until n) {
             val l = ls[j]; if (l.y0 < .3f) continue
             val gap = l.y0 - ls[j - 1].y1
-            if (supLabel.matches(l.text) || numLabel.matches(l.text) || badLabel.matches(l.text) && gap > (l.y1 - l.y0) * .8f) return j
+            if (supLabel(l.text) != null || numLabel(l.text) != null || badLabel(l.text) != null && gap > (l.y1 - l.y0) * .8f) return j
             // önceki sayfadan süren dipnot numarasız başlar
             if (open != null && small(l) == true && gap > (l.y1 - l.y0) * .9f) return j
         }
         // punto farkı olmasa da üst simge numarayla başlayan alt satırlar dipnottur
-        for (j in 1 until n) if (ls[j].y0 > .4f && supLabel.matches(ls[j].text) && ls.subList(j, n).none { small(it) == false && ls[j].let { a -> small(a) == true } }) return j
+        for (j in 1 until n) if (ls[j].y0 > .4f && supLabel(ls[j].text) != null && ls.subList(j, n).none { small(it) == false && ls[j].let { a -> small(a) == true } }) return j
         return n
     }
 
@@ -69,14 +75,14 @@ internal class Footnotes {
         val found = ArrayList<Raw>()
         for (l in ls.subList(s, ls.size)) {
             val t = l.text; val cur = found.lastOrNull()
-            val sup = supLabel.find(t); val num = numLabel.find(t); val bad = badLabel.find(t)
+            val sup = supLabel(t); val num = numLabel(t); val bad = badLabel(t)
             val k = when {
-                sup != null -> supToInt(sup.groupValues[1])
-                num != null -> num.groupValues[1].toInt().takeIf { cur == null || it == cur.n + 1 || it == cur.n && cur.lines.all(String::isBlank) }
+                sup != null -> supToInt(sup.first)
+                num != null -> num.first.toInt().takeIf { cur == null || it == cur.n + 1 || it == cur.n && cur.lines.all(String::isBlank) }
                 bad != null -> (cur?.n ?: lastNumber) + 1
                 else -> null
             }
-            val rest = (sup ?: num)?.groupValues?.get(2) ?: bad?.groupValues?.get(1) ?: t
+            val rest = (sup ?: num)?.second ?: bad ?: t
             when {
                 k != null && cur != null && k == cur.n -> cur.lines += rest           // numara iki kez okunmuş
                 k != null -> found += Raw(k, arrayListOf(rest))

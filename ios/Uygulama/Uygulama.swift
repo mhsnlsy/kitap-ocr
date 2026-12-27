@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main struct KitapOCRUygulamasi: App {
-    init() { Ayarlar.kur(); if ProcessInfo.processInfo.arguments.contains("-ornek") { Ornek.kur() } }
+    init() { Ayarlar.kur(); UITableView.appearance().backgroundColor = .clear; if ProcessInfo.processInfo.arguments.contains("-ornek") { Ornek.kur() } }
     var body: some Scene { WindowGroup { KokGorunum().environmentObject(Depo.ortak).environmentObject(Motor.ortak).tint(Renk.kiremit) } }
 }
 
@@ -9,6 +9,11 @@ enum Renk {
     static let kiremit = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.91, green: 0.53, blue: 0.36, alpha: 1) : UIColor(red: 0.66, green: 0.29, blue: 0.14, alpha: 1) })
     static let zemin = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.07, green: 0.08, blue: 0.11, alpha: 1) : UIColor(red: 0.97, green: 0.95, blue: 0.91, alpha: 1) })
     static let kart = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.13, green: 0.14, blue: 0.19, alpha: 1) : .white })
+}
+
+extension View {
+    /// Liste ve formun gri zeminini kaldırır (iOS 15'te görünüm vekili, sonrasında resmî yol).
+    @ViewBuilder func saydam() -> some View { if #available(iOS 16, *) { scrollContentBackground(.hidden).background(Renk.zemin.ignoresSafeArea()) } else { background(Renk.zemin.ignoresSafeArea()) } }
 }
 
 struct KokGorunum: View {
@@ -55,7 +60,7 @@ struct Kitaplik: View {
                     ForEach(depo.kitaplar) { k in
                         NavigationLink(tag: k.id, selection: $ac) { KitapGorunumu(id: k.id) } label: { satir(k) }.listRowBackground(Renk.kart)
                     }
-                }.listStyle(.insetGrouped)
+                }.listStyle(.insetGrouped).saydam()
             }
         }
         .navigationTitle("Kitaplarım")
@@ -97,7 +102,7 @@ struct Kunye: View {
                 } footer: { Text("Yalnız ISBN numarası gönderilir. İnternet yoksa aşağıya elle yazın.") }
                 Section { TextField("Kitap adı", text: $b.ad); TextField("Yazar", text: $b.yazar); TextField("Yayınevi", text: $b.yayinevi); TextField("Yıl", text: $b.yil).keyboardType(.numberPad) }
             }
-            .navigationTitle(kitap == nil ? "Yeni kitap" : "Künye").navigationBarTitleDisplayMode(.inline)
+            .saydam().navigationTitle(kitap == nil ? "Yeni kitap" : "Künye").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { kapat() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Kaydet") {
@@ -135,7 +140,7 @@ struct AyarGorunumu: View {
                 Section { Picker("Okuma", selection: $motor) { Text("En doğru").tag(0); Text("Hızlı").tag(1) }.pickerStyle(.segmented) }
                     footer: { Text("En doğru: iki motor birlikte okur, Türkçe harfler sözlükle denetlenir. Hızlı: tek motor; eski telefonlarda süreyi kısaltır.") }
                 Section { NavigationLink("Açık kaynak lisansları") { Lisanslar() } } footer: { Text("Okuma telefonunuzda yapılır; sayfalarınız hiçbir yere gönderilmez.") }
-            }.navigationTitle("Ayarlar").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Bitti") { kapat() } } }
+            }.saydam().navigationTitle("Ayarlar").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Bitti") { kapat() } } }
         }.navigationViewStyle(.stack)
     }
 }
