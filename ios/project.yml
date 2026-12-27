@@ -6,6 +6,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     ENABLE_BITCODE: NO
+    ENABLE_TESTABILITY: YES
     ARCHS: arm64
     FRAMEWORK_SEARCH_PATHS: ["$(inherited)", "$(PROJECT_DIR)/parcalar/lib/$(PLATFORM_NAME)"]
     LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(PROJECT_DIR)/parcalar/lib/$(PLATFORM_NAME)"]
