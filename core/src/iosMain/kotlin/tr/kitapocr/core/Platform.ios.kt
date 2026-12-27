@@ -4,6 +4,7 @@ package tr.kitapocr.core
 import kotlinx.cinterop.*
 import platform.Foundation.*
 import platform.darwin.*
+import platform.posix.QOS_CLASS_USER_INITIATED
 import platform.posix.memcpy
 import platform.zlib.*
 
@@ -16,7 +17,7 @@ actual abstract class OutStream actual constructor() {
 
 @Suppress("CAST_NEVER_SUCCEEDS")
 internal actual fun nfc(s: String): String = (s as NSString).precomposedStringWithCanonicalMapping
-internal actual fun nanoTime(): Long = clock_gettime_nsec_np(CLOCK_UPTIME_RAW.convert()).toLong()
+internal actual fun nanoTime(): Long = (NSProcessInfo.processInfo.systemUptime * 1e9).toLong()
 internal actual fun utcNow(): String = NSISO8601DateFormatter().stringFromDate(NSDate())
 internal actual fun randomUuid(): String = NSUUID().UUIDString.lowercase()
 internal actual fun <T> locked(lock: Any, block: () -> T): T = block() // kamera karesi tek kuyrukta işlenir

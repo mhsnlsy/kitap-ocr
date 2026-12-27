@@ -58,7 +58,7 @@ object Consensus {
         if (!Lexicon.available || !checkable(core) || isAcronym(core) || Lexicon.contains(core)) return null
         val idx = core.indices.filter { swap.containsKey(core[it]) }
         if (idx.isEmpty() || idx.size > 14) return null
-        fun with(vararg at: Int): String { val c = core.toCharArray(); for (k in at) c[k] = swap[c[k]]!!; return String(c) }
+        fun with(vararg at: Int): String { val c = core.toCharArray(); for (k in at) c[k] = swap[c[k]]!!; return c.concatToString() }
         val one = idx.map { with(it) }.filter { Lexicon.contains(it) }.distinct()
         if (one.size == 1) return one[0]
         if (one.size > 1) return null
