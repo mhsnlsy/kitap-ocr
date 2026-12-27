@@ -7,7 +7,7 @@ package tr.kitapocr.core
  */
 object HybridMerge {
     private class Box(val x0: Float, val y0: Float, val x1: Float, val y1: Float) {
-        fun contains(cx: Float, cy: Float, padY: Float) = cx >= x0 && cx <= x1 && cy >= y0 - padY && cy <= y1 + padY
+        fun contains(cx: Float, cy: Float) = cx in x0..x1 && cy in y0..y1
     }
 
     private fun lines(words: List<WordBox>): List<List<WordBox>> {
@@ -18,8 +18,6 @@ object HybridMerge {
 
     private fun box(ws: List<WordBox>) = Box(ws.minOf { it.x }, ws.minOf { it.y }, ws.maxOf { it.x + it.w }, ws.maxOf { it.y + it.h })
 
-    private fun wordBox(w: WordBox) = Box(w.x, w.y, w.x + w.w, w.y + w.h)
-
     fun merge(tess: OcrPageResult, paddle: OcrPageResult, durationMs: Long = tess.durationMs + paddle.durationMs): OcrPageResult {
         val paddleLines = lines(paddle.words)
         val paddleBoxes = paddleLines.map { box(it) }
@@ -29,23 +27,46 @@ object HybridMerge {
         val keptTess = tess.words.filter { w ->
             if (w.conf >= 0.6f) return@filter true
             val cx = w.x + w.w / 2; val cy = w.y + w.h / 2
-            val idx = paddleBoxes.indexOfFirst { it.contains(cx, cy, 0f) }
+            val idx = paddleBoxes.indexOfFirst { it.contains(cx, cy) }
             !(idx >= 0 && paddleConf[idx] > w.conf + 0.25f)
         }
         val tessLines = lines(keptTess)
-        val tessBoxes = tessLines.map { box(it) }
 
-        // 2) Paddle kelimesi, Tesseract satır kutusunun (dikeyde biraz genişletilmiş) içine düşüyorsa "kapsanmış" sayılır
-        fun covered(w: WordBox): Boolean {
-            val cx = w.x + w.w / 2; val cy = w.y + w.h / 2
-            return tessBoxes.any { it.contains(cx, cy, w.h * 0.3f) } || keptTess.any { wordBox(it).contains(cx, cy, 0f) }
+        // 2) Paddle kelimesi ancak bir Tesseract KELİMESİYLE örtüşüyorsa "kapsanmış" sayılır. (Satır kutusuna bakmak, Tesseract'ın
+        //    atladığı ya da elenen satır içi sözcüklerin tümüyle kaybolmasına yol açıyordu.)
+        fun covered(w: WordBox): Boolean = keptTess.any { t ->
+            val ox = minOf(w.x + w.w, t.x + t.w) - maxOf(w.x, t.x)
+            val oy = minOf(w.y + w.h, t.y + t.h) - maxOf(w.y, t.y)
+            ox >= 0.35f * minOf(w.w, t.w) && oy >= 0.3f * minOf(w.h, t.h)
         }
         val extras = paddleLines.map { l -> l.filter { !covered(it) } }.filter { it.isNotEmpty() }
 
+        // 3) Eksik kelime var olan bir Tesseract satırının hizasındaysa o satırın içine, soldan sağa yerine konur; yeni paragraf açmaz.
+        val rows = tessLines.map { it.toMutableList() }
+        val loose = ArrayList<List<WordBox>>()
+        for (e in extras) {
+            val rest = ArrayList<WordBox>()
+            for (w in e) {
+                var best = -1; var bestOv = 0.4f
+                for ((i, r) in rows.withIndex()) {
+                    // eğri/eğik sayfa: satırın tamamı yerine en yakın sözcüğüyle karşılaştır
+                    val near = r.minBy { t -> maxOf(t.x - (w.x + w.w), w.x - (t.x + t.w), 0f) }
+                    val gap = maxOf(near.x - (w.x + w.w), w.x - (near.x + near.w), 0f)
+                    if (gap * tess.imageWidth > 2.5f * maxOf(near.h, w.h) * tess.imageHeight) continue // başka sütun
+                    val ov = (minOf(w.y + w.h, near.y + near.h) - maxOf(w.y, near.y)) / minOf(w.h, near.h).coerceAtLeast(1e-5f)
+                    if (ov > bestOv) { bestOv = ov; best = i }
+                }
+                if (best < 0) rest += w
+                else { val r = rows[best]; val at = r.indexOfFirst { it.x + it.w / 2 > w.x + w.w / 2 }.let { if (it < 0) r.size else it }
+                    r.add(at, w.copy(block = r.first().block, line = r.first().line)) }
+            }
+            if (rest.isNotEmpty()) loose += rest
+        }
+
         fun cy(ws: List<WordBox>) = ws.map { it.y + it.h / 2 }.average().toFloat()
         val ordered = ArrayList<Pair<List<WordBox>, Boolean>>() // (satır, tesseract mı)
-        for (l in tessLines) ordered += Pair<List<WordBox>, Boolean>(l, true)
-        for (e in extras.sortedBy { cy(it) }) {
+        for (l in rows) ordered += Pair<List<WordBox>, Boolean>(l, true)
+        for (e in loose.sortedBy { cy(it) }) {
             val ecy = cy(e)
             var idx = ordered.indexOfFirst { cy(it.first) > ecy }
             if (idx < 0) idx = ordered.size
@@ -59,7 +80,7 @@ object HybridMerge {
             for (w in ws) out += w.copy(line = lineNo, block = blockNo)
             lineNo++; prevBlock = b; prevTess = isTess
         }
-        // 3) İki motorun aynı konumdaki farklı okumaları (ı/i, u/ü, g/ğ, c/ç, o/ö, s/ş ve noktalama) sözlük + güvenle çözülür
+        // 4) İki motorun aynı konumdaki farklı okumaları (ı/i, u/ü, g/ğ, c/ç, o/ö, s/ş ve noktalama) sözlük + güvenle çözülür
         val final = Consensus.reconcile(out, paddle.words)
         return OcrPageResult("Karma (Tesseract + PaddleOCR)", "tur", tess.imageWidth, tess.imageHeight, final, durationMs)
     }

@@ -7,40 +7,24 @@ import java.util.zip.GZIPInputStream
  * Bellekte yalnızca 64 bit özetleri tutulur (~3,5 MB).
  */
 object Lexicon {
-    private class Data(val all: LongArray, val degraded: LongArray)
-
-    private val data: Data? by lazy {
+    private val hashes: LongArray? by lazy {
         runCatching {
             val st = Lexicon::class.java.getResourceAsStream("/tr_words.txt.gz") ?: return@runCatching null
-            val words = ArrayList<String>(440_000)
-            GZIPInputStream(st).bufferedReader(Charsets.UTF_8).useLines { seq -> seq.forEach { w -> if (w.isNotEmpty()) words.add(lower(w)) } }
-            val best = HashMap<Long, Int>(words.size * 2)
-            for (w in words) { val f = h(fold(w)); val c = special(w); if ((best[f] ?: -1) < c) best[f] = c }
-            val all = LongArray(words.size) { h(words[it]) }; all.sort()
-            // "Bozulmuş ikiz": hiç Türkçe harfi olmayan biçimin (kisa) Türkçe harfli bir ikizi de sözlükteyse (kısa/kışa) düz biçim gürültü sayılır
-            val deg = words.filter { special(it) == 0 && (best[h(fold(it))] ?: 0) > 0 }.map { h(it) }.distinct().toLongArray(); deg.sort()
-            Data(all, deg)
+            val out = LongArray(500_000); var n = 0
+            GZIPInputStream(st).bufferedReader(Charsets.UTF_8).useLines { seq -> for (w in seq) if (w.isNotEmpty() && n < out.size) out[n++] = h(lower(w)) }
+            out.copyOf(n).also { it.sort() }
         }.getOrNull()
     }
 
-    val available: Boolean get() = data != null
+    val available: Boolean get() = hashes != null
 
-    fun lower(s: String): String = s.replace('I', 'ı').replace('İ', 'i').lowercase()
-
-    private fun special(w: String) = w.count { it in "ığüşöçİ" }
-    private fun fold(w: String): String { val sb = StringBuilder(w.length); for (c in w) sb.append(when (c) { 'ı' -> 'i'; 'ğ' -> 'g'; 'ü' -> 'u'; 'ş' -> 's'; 'ö' -> 'o'; 'ç' -> 'c'; else -> c }); return sb.toString() }
+    fun lower(s: String): String = s.replace('I', 'ı').replace('İ', 'i').lowercase(java.util.Locale.ROOT)
 
     private fun h(s: String): Long { var x = -3750763034362895579L; for (c in s) { x = x xor c.code.toLong(); x *= 1099511628211L }; return x }
 
     fun contains(word: String): Boolean {
-        val d = data ?: return false
-        return java.util.Arrays.binarySearch(d.all, h(lower(word))) >= 0
-    }
-
-    /** Sözlükte var ama daha çok Türkçe harfli bir ikizi de var (aksan/nokta düşmüş olması muhtemel). */
-    fun degraded(word: String): Boolean {
-        val d = data ?: return false
-        return java.util.Arrays.binarySearch(d.degraded, h(lower(word))) >= 0
+        val a = hashes ?: return false
+        return java.util.Arrays.binarySearch(a, h(lower(word))) >= 0
     }
 }
 
@@ -62,20 +46,28 @@ object Consensus {
 
     private fun checkable(core: String) = core.length >= 4 && core.all { it.isLetter() }
 
-    /** Sözlükte olmayan bir sözcüğün tek (yoksa iki) karışan harf değişimiyle sözlüğe giren TEK biçimini döndürür; yoksa null. */
+    private fun marks(s: String) = s.count { it in "öüşçğÖÜŞÇĞ" }
+    private fun isAcronym(core: String) = core.length <= 6 && core.all { it.isUpperCase() }
+
+    /** İki sözcük yalnızca karışan harflerde (ı/i, u/ü …) mi ayrılıyor? */
+    private fun onlyConfusables(a: String, b: String) = a.length == b.length && a.indices.all { a[it] == b[it] || swap[a[it]] == b[it] }
+
+    /**
+     * Sözlükte OLAN sözcüğe asla dokunulmaz ("oldu" → "öldü" gibi bozulmaları önler).
+     * Sözlükte olmayan bir sözcüğün tek (yoksa iki) karışan harf değişimiyle sözlüğe giren TEK biçimini döndürür; yoksa null. */
     fun repairCore(core: String): String? {
-        if (!Lexicon.available || !checkable(core) || (Lexicon.contains(core) && !Lexicon.degraded(core))) return null
+        if (!Lexicon.available || !checkable(core) || isAcronym(core) || Lexicon.contains(core)) return null
         val idx = core.indices.filter { swap.containsKey(core[it]) }
         if (idx.isEmpty() || idx.size > 14) return null
         fun with(vararg at: Int): String { val c = core.toCharArray(); for (k in at) c[k] = swap[c[k]]!!; return String(c) }
-        val one = idx.map { with(it) }.filter { Lexicon.contains(it) && !Lexicon.degraded(it) }.distinct()
+        val one = idx.map { with(it) }.filter { Lexicon.contains(it) }.distinct()
         if (one.size == 1) return one[0]
         if (one.size > 1) return null
         val two = HashSet<String>()
         // aynı harfin tüm geçişlerini birlikte değiştir (çarpitilip → çarpıtılıp)
-        for (c in idx.map { core[it] }.distinct()) { val v = core.replace(c, swap[c]!!); if (Lexicon.contains(v) && !Lexicon.degraded(v)) two.add(v) }
+        for (c in idx.map { core[it] }.distinct()) { val v = core.replace(c, swap[c]!!); if (Lexicon.contains(v)) two.add(v) }
         if (idx.size > 8) return if (two.size == 1) two.first() else null
-        for (a in idx.indices) for (b in a + 1 until idx.size) { val v = with(idx[a], idx[b]); if (Lexicon.contains(v) && !Lexicon.degraded(v)) two.add(v) }
+        for (a in idx.indices) for (b in a + 1 until idx.size) { val v = with(idx[a], idx[b]); if (Lexicon.contains(v)) two.add(v) }
         return if (two.size == 1) two.first() else null
     }
 
@@ -101,7 +93,12 @@ object Consensus {
             val pickA = when {
                 ia && !ib -> true
                 ib && !ia -> false
-                ia && ib && Lexicon.degraded(sa.core) != Lexicon.degraded(sb.core) -> !Lexicon.degraded(sa.core)
+                // ikisi de geçerli ve yalnızca ı/i, u/ü … farkı var: ölçümde Tesseract bu harflerde belirgin biçimde daha doğru
+                ia && ib && onlyConfusables(sa.core, sb.core) -> {
+                    val dots = sa.core.indices.any { sa.core[it] != sb.core[it] && sa.core[it] !in "ıiIİ" }
+                    // ö/ü/ş/ç/ğ işareti gürültüyle eklenmez, düşer: işareti güvenle gören motor kazanır
+                    if (dots) marks(sa.core) >= marks(sb.core) || b.conf < 0.7f else aTrust || !bTrust
+                }
                 else -> {
                     val ra = if (!ia) repairCore(sa.core) else null; val rb = if (!ib) repairCore(sb.core) else null
                     when {
@@ -135,6 +132,8 @@ object Consensus {
                 if (kotlin.math.abs(ocy - cy) > w.h * 0.6f) continue
                 val ov = minOf(w.x + w.w, o.x + o.w) - maxOf(w.x, o.x)
                 val r = ov / minOf(w.w, o.w).coerceAtLeast(1e-4f)
+                // bir Paddle kutusu birden çok sözcüğü kapsıyorsa birebir eşleşme değildir
+                if (ov / maxOf(w.w, o.w).coerceAtLeast(1e-4f) < 0.55f) continue
                 if (r > bestOv && r >= 0.5f && cx in (o.x - o.w * 0.2f)..(o.x + o.w * 1.2f)) { bestOv = r; best = i }
             }
             if (best >= 0) { used[best] = true; out += choose(w, other[best]) } else out += w

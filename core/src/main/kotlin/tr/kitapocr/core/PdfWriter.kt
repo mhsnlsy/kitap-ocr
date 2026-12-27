@@ -51,7 +51,7 @@ object PdfWriter {
 
         // karakter -> tek baytlık kod (1..255)
         val codeOf = LinkedHashMap<Char, Int>()
-        if (withText) for (p in pages) for (wd in p.words) for (c in wd.text) {
+        if (withText) for (p in pages) for (wd in p.words) for (c in wd.text + " ") {
             if (c !in codeOf && codeOf.size < 250) codeOf[c] = codeOf.size + 1
         }
 
@@ -104,19 +104,26 @@ object PdfWriter {
             c("q ${f(pw)} 0 0 ${f(ph)} 0 0 cm /Im0 Do Q\n")
             if (withText && p.words.isNotEmpty()) {
                 c("BT 3 Tr\n")
-                for (wd in p.words) {
+                for ((wi, wd) in p.words.withIndex()) {
                     if (wd.text.isEmpty()) continue
                     val hh = (wd.h * ph).coerceAtLeast(2.0)
                     val size = hh * 0.8
-                    val target = (wd.w * pw).coerceAtLeast(1.0)
+                    // kutular birbirine değiyorsa PDF okuyucu sözcükleri birleştirir: aralık bırak
+                    val nx = p.words.getOrNull(wi + 1)?.takeIf { it.line == wd.line && it.block == wd.block && it.x > wd.x }
+                    val lack = if (nx == null) 0.0 else (0.25 * size - (nx.x - wd.x - wd.w) * pw).coerceIn(0.0, 0.25 * size)
+                    val target = (wd.w * pw - lack).coerceAtLeast(1.0)
                     val natural = size * 0.5 * wd.text.length
                     val tz = (target / natural * 100.0).coerceIn(5.0, 2000.0)
                     val x = wd.x * pw
                     val y = ph - (wd.y + wd.h) * ph + hh * 0.2
                     c("/F1 ${f(size)} Tf ${f(tz)} Tz 1 0 0 1 ${f(x)} ${f(y)} Tm (")
-                    for (ch in wd.text) {
-                        val code = codeOf[ch] ?: 63 // '?'
-                        when (code) { 40, 41, 92 -> { cb.write(92); cb.write(code) }
+                    for (ch in wd.text + " ") { // boşluk: arama ve kopyalamada sözcükler yapışmasın
+                        val code = codeOf[ch] ?: continue // 250'den fazla farklı karakter: yanlış harf yazmaktansa atla
+                        when (code) {
+                            // ham CR/LF bayt dizge içinde LF'ye çevrilir; kaçış dizisi şart
+                            10 -> { cb.write(92); cb.write('n'.code) }
+                            13 -> { cb.write(92); cb.write('r'.code) }
+                            40, 41, 92 -> { cb.write(92); cb.write(code) }
                             else -> cb.write(code) }
                     }
                     c(") Tj\n")
@@ -126,7 +133,7 @@ object PdfWriter {
             val content = cb.toByteArray()
             beginObj(contentObj(i)); w("<< /Length ${content.size} >>\nstream\n"); cs.write(content); w("endstream\nendobj\n")
             beginObj(imageObj(i))
-            val cspace = if (info.components == 1) "/DeviceGray" else "/DeviceRGB"
+            val cspace = when (info.components) { 1 -> "/DeviceGray"; 4 -> "/DeviceCMYK"; else -> "/DeviceRGB" }
             w("<< /Type /XObject /Subtype /Image /Width ${info.width} /Height ${info.height} /ColorSpace $cspace /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.size} >>\nstream\n")
             cs.write(jpg); w("\nendstream\nendobj\n")
         }

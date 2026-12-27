@@ -115,7 +115,7 @@ fun SettingsScreen(c: AppContainer, nav: NavController, onTheme: (Int) -> Unit) 
             models.forEach { (n, s) -> Text("$n: ${if (s > 0) formatBytes(s) else "henüz açılmadı"}", style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ scope.launch { msg = "Modeller hazırlanıyor…"; withContext(Dispatchers.IO) { c.store.ensure() }; models = c.store.report(); msg = "Modeller hazır" } }) { Text("Modelleri doğrula/aç") }
-                OutlinedButton({ scope.launch { msg = "Yeniden kuruluyor…"; withContext(Dispatchers.IO) { c.runner.engines.release(); c.store.reset() }; models = c.store.report(); msg = "Modeller yeniden kuruldu" } }) { Text("Yeniden kur") }
+                OutlinedButton({ scope.launch { msg = "Yeniden kuruluyor…"; c.runner.withEngines { c.runner.engines.release(); c.store.reset() }; models = c.store.report(); msg = "Modeller yeniden kuruldu" } }) { Text("Yeniden kur") }
             }
             msg?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
             Text("Modeller APK içindedir; OCR çevrimdışı çalışır. İnternet yalnızca ISBN'den kitap bilgisi (ad, yazar, yayınevi) getirmek için kullanılır ve yalnızca ISBN numarası gönderilir; sayfa görüntüleri ve metinler cihazdan çıkmaz.", style = MaterialTheme.typography.bodySmall)

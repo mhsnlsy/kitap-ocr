@@ -81,7 +81,7 @@ html, body { margin: 0; padding: 0; background: #ffffff; }
         sb.append("""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${xmlEscape(meta.language)}" xml:lang="${xmlEscape(meta.language)}">
-<head><meta charset="utf-8"/><title>${xmlEscape(meta.title)}</title></head>
+<head><meta charset="utf-8"/><title>${xmlEscape(meta.title.ifBlank { "Adsız kitap" })}</title></head>
 <body>
 <nav epub:type="toc" id="toc"><h1>İçindekiler</h1><ol>
 <li><a href="page0001.xhtml">${xmlEscape(meta.title)}</a></li>
@@ -105,7 +105,7 @@ html, body { margin: 0; padding: 0; background: #ffffff; }
 """)
         if (meta.author.isNotBlank()) sb.append("<dc:creator>${xmlEscape(meta.author)}</dc:creator>\n")
         if (meta.publisher.isNotBlank()) sb.append("<dc:publisher>${xmlEscape(meta.publisher)}</dc:publisher>\n")
-        if (meta.year.isNotBlank()) sb.append("<dc:date>${xmlEscape(meta.year)}</dc:date>\n")
+        validDate(meta.year)?.let { sb.append("<dc:date>$it</dc:date>\n") }
         if (meta.description.isNotBlank()) sb.append("<dc:description>${xmlEscape(meta.description)}</dc:description>\n")
         sb.append("""<meta property="dcterms:modified">$modified</meta>
 <meta property="rendition:layout">pre-paginated</meta>
@@ -128,8 +128,44 @@ html, body { margin: 0; padding: 0; background: #ffffff; }
         return sb.toString()
     }
 
-    /** Sabit düzeni desteklemeyen okuyucular için yalnızca metinden oluşan yeniden akışlı (reflowable) EPUB 3. */
-    fun writeReflowable(out: OutputStream, meta: BookMeta, pages: List<ExportPage>) {
+    private val TEXT_CSS = """
+body { margin: 0 4%; line-height: 1.45; }
+p { margin: 0; text-indent: 1.4em; text-align: justify; }
+h1, h2 { text-align: center; line-height: 1.25; margin: 1.6em 0 1em; }
+h2 { font-size: 1.15em; }
+h1 + p, h2 + p { text-indent: 0; }
+.title { text-align: center; margin-top: 18%; }
+.title p { text-align: center; text-indent: 0; margin: 0.5em 0; font-size: 1.15em; }
+.title h1 { font-size: 1.7em; }
+.colophon p { text-indent: 0; text-align: left; margin: 0 0 0.9em; font-size: 0.9em; }
+.toc p { text-indent: 0; text-align: left; margin: 0.35em 0; }
+.toc p.l2 { margin-left: 1.5em; }
+.toc a { text-decoration: none; color: inherit; }
+aside { font-size: 0.85em; margin: 0.8em 0; }
+aside p { text-indent: 0; }
+""".trimStart()
+
+    /** Yalnızca metinden oluşan, yeniden akışlı EPUB 3; bölümleri [BookCompiler] belirler. */
+    fun writeText(out: OutputStream, book: CompiledBook, pagesPerFile: Int = 30) {
+        val meta = book.meta; val lang = xmlEscape(meta.language); val bookTitle = xmlEscape(meta.title.ifBlank { "Adsız kitap" })
+        // 1) Bölümleri dosyalara ayır (çok uzun bölüm yalnızca paragraf arasında bölünür)
+        class Part(val section: Section, val blocks: List<Block>, val first: Boolean)
+        fun pageOf(b: Block) = when (b) { is Block.Heading -> b.page; is Block.Lines -> b.page; is Block.Para -> b.pieces[0].page; else -> 0 }
+        val parts = ArrayList<Part>()
+        for (s in book.sections) {
+            var cur = ArrayList<Block>(); var n = 0; var first = true
+            for (b in s.blocks) {
+                if (pageOf(b) > 0) { if (n >= pagesPerFile) { parts += Part(s, cur, first); first = false; cur = ArrayList(); n = 0 }; n++ }
+                cur.add(b)
+            }
+            parts += Part(s, cur, first)
+        }
+        fun name(i: Int) = "s%04d.xhtml".fmt(i + 1)
+        val pageFile = java.util.TreeMap<Int, String>()
+        parts.forEachIndexed { i, p -> for (b in p.blocks) when (b) {
+            is Block.Para -> b.pieces.forEach { if (it.page > 0) pageFile.putIfAbsent(it.page, name(i)) }
+            else -> pageOf(b).let { if (it > 0) pageFile.putIfAbsent(it, name(i)) } } }
+
         val zip = ZipOutputStream(out)
         zip.putStored("mimetype", "application/epub+zip".toByteArray())
         zip.putDeflated("META-INF/container.xml", """<?xml version="1.0" encoding="UTF-8"?>
@@ -137,47 +173,66 @@ html, body { margin: 0; padding: 0; background: #ffffff; }
   <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
 </container>
 """.toByteArray())
-        val lang = xmlEscape(meta.language)
-        for (p in pages) {
-            val n = p.index + 1
-            val body = StringBuilder()
-            for (para in p.text.trim().split(Regex("\n{2,}")).filter { it.isNotBlank() })
-                body.append("<p>").append(xmlEscape(para.trim()).replace("\n", " ")).append("</p>\n")
-            zip.putDeflated("OEBPS/s%04d.xhtml".fmt(n), """<?xml version="1.0" encoding="UTF-8"?>
+        zip.putDeflated("OEBPS/text.css", TEXT_CSS.toByteArray())
+        fun doc(title: String, body: String) = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="$lang" xml:lang="$lang">
-<head><meta charset="utf-8"/><title>Sayfa $n</title></head>
-<body><span epub:type="pagebreak" role="doc-pagebreak" id="p$n" aria-label="$n"></span>
+<head><meta charset="utf-8"/><title>${xmlEscape(title)}</title><link rel="stylesheet" type="text/css" href="text.css"/></head>
+<body>
 $body</body></html>
-""".toByteArray(Charsets.UTF_8))
+""".toByteArray(Charsets.UTF_8)
+
+        val nav = StringBuilder(); var hId = 0; val written = HashSet<Int>()
+        fun mark(p: Int) = if (p > 0 && written.add(p)) "<span epub:type=\"pagebreak\" role=\"doc-pagebreak\" id=\"p$p\" aria-label=\"$p\"></span>" else ""
+        parts.forEachIndexed { i, part ->
+            val s = part.section; val b = StringBuilder(); val subs = StringBuilder()
+            val cls = when (s.kind) { SectionKind.TITLE -> " class=\"title\""; SectionKind.COLOPHON -> " class=\"colophon\""; SectionKind.TOC -> " class=\"toc\""; else -> "" }
+            // basılı içindekiler "toc" türünü taşımaz: o tür nav belgesine aittir
+            val type = if (s.kind == SectionKind.TOC) "" else " epub:type=\"${s.epubType}\""
+            b.append("<section$type$cls>\n")
+            for (x in part.blocks) when (x) {
+                is Block.Heading -> { val id = "h${++hId}"; b.append("<h${x.level} id=\"$id\">").append(mark(x.page)).append(xmlEscape(x.text)).append("</h${x.level}>\n")
+                    if (x.level > 1) subs.append("<li><a href=\"${name(i)}#$id\">").append(xmlEscape(x.text)).append("</a></li>\n") }
+                is Block.Para -> { val t = x.pieces.joinToString(" ") { mark(it.page) + xmlEscape(it.text) }
+                    if (x.text.isBlank()) b.append("<div>$t</div>\n") else b.append("<p>$t</p>\n") }
+                is Block.Note -> b.append("<aside epub:type=\"footnote\"><p>").append(xmlEscape(x.text)).append("</p></aside>\n")
+                is Block.Lines -> if (s.kind == SectionKind.TITLE) {
+                    // kitap adı: iç kapaktaki en büyük satırlar; punto farkı yoksa Künye'deki adla eşleşenler
+                    val want = BookCompiler.fold(meta.title)
+                    b.append("<div>").append(mark(x.page)).append("</div>\n")
+                    for ((li, l) in x.lines.withIndex()) { val f = BookCompiler.fold(l); val h = if (x.big.isNotEmpty()) li in x.big else f.length >= 3 && want.isNotEmpty() && (BookCompiler.similar(f, want) || f.length >= 5 && want.contains(f))
+                        b.append(if (h) "<h1>" else "<p>").append(xmlEscape(l)).append(if (h) "</h1>\n" else "</p>\n") }
+                } else b.append("<p>").append(mark(x.page)).append(x.lines.joinToString("<br/>") { xmlEscape(it) }).append("</p>\n")
+                is Block.TocEntry -> { b.append(if (x.level > 1) "<p class=\"l2\">" else "<p>").append(mark(x.page))
+                    val label = xmlEscape(x.title) + (if (x.printed.isNotEmpty()) " \u2013 " + x.printed else ""); val f = pageFile[x.target]
+                    b.append(if (f != null) "<a href=\"$f#p${x.target}\">$label</a>" else label).append("</p>\n") }
+            }
+            b.append("</section>\n")
+            zip.putDeflated("OEBPS/" + name(i), doc(s.title, b.toString()))
+            if (part.first) nav.append("<li><a href=\"${name(i)}\">").append(xmlEscape(s.title)).append("</a>").append(if (subs.isEmpty()) "" else "<ol>\n$subs</ol>").append("</li>\n")
         }
-        val nav = StringBuilder("""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="$lang" xml:lang="$lang">
-<head><meta charset="utf-8"/><title>${xmlEscape(meta.title)}</title></head>
-<body><nav epub:type="toc"><h1>İçindekiler</h1><ol>
-""")
-        for (p in pages) nav.append("<li><a href=\"s%04d.xhtml\">Sayfa %d</a></li>\n".fmt(p.index + 1, p.index + 1))
-        nav.append("</ol></nav></body></html>\n")
-        zip.putDeflated("OEBPS/nav.xhtml", nav.toString().toByteArray(Charsets.UTF_8))
+        val pageList = pageFile.filterKeys { it in written }.entries.joinToString("") { (p, f) -> "<li><a href=\"$f#p$p\">$p</a></li>\n" }
+        zip.putDeflated("OEBPS/nav.xhtml", doc(meta.title.ifBlank { "Adsız kitap" }, "<nav epub:type=\"toc\"><h1>İçindekiler</h1><ol>\n$nav</ol></nav>\n" +
+            (if (pageList.isEmpty()) "" else "<nav epub:type=\"page-list\" hidden=\"hidden\"><ol>\n$pageList</ol></nav>\n")))
         val modified = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'").withZone(ZoneOffset.UTC).format(Instant.now())
         val opf = StringBuilder("""<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="$lang">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
 <dc:identifier id="bookid">${xmlEscape(meta.identifier)}</dc:identifier>
-<dc:title>${xmlEscape(meta.title.ifBlank { "Adsız kitap" })}</dc:title>
+<dc:title>$bookTitle</dc:title>
 <dc:language>$lang</dc:language>
 """)
         if (meta.author.isNotBlank()) opf.append("<dc:creator>${xmlEscape(meta.author)}</dc:creator>\n")
         if (meta.publisher.isNotBlank()) opf.append("<dc:publisher>${xmlEscape(meta.publisher)}</dc:publisher>\n")
-        if (meta.year.isNotBlank()) opf.append("<dc:date>${xmlEscape(meta.year)}</dc:date>\n")
-        opf.append("<meta property=\"dcterms:modified\">$modified</meta>\n</metadata>\n<manifest>\n")
-        opf.append("<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n")
-        for (p in pages) opf.append("<item id=\"s%04d\" href=\"s%04d.xhtml\" media-type=\"application/xhtml+xml\"/>\n".fmt(p.index + 1, p.index + 1))
-        opf.append("</manifest>\n<spine>\n")
-        for (p in pages) opf.append("<itemref idref=\"s%04d\"/>\n".fmt(p.index + 1))
+        validDate(meta.year)?.let { opf.append("<dc:date>$it</dc:date>\n") }
+        opf.append("<meta property=\"dcterms:modified\">$modified</meta>\n</metadata>\n<manifest>\n<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n<item id=\"css\" href=\"text.css\" media-type=\"text/css\"/>\n")
+        parts.indices.forEach { opf.append("<item id=\"s${it + 1}\" href=\"${name(it)}\" media-type=\"application/xhtml+xml\"/>\n") }
+        opf.append("</manifest>\n<spine>\n"); parts.indices.forEach { opf.append("<itemref idref=\"s${it + 1}\"/>\n") }
         opf.append("</spine>\n</package>\n")
         zip.putDeflated("OEBPS/content.opf", opf.toString().toByteArray(Charsets.UTF_8))
         zip.finish(); zip.flush()
     }
+
+    fun writeReflowable(out: OutputStream, meta: BookMeta, pages: List<ExportPage>) =
+        writeText(out, BookCompiler.compile(meta, pages.map { SourcePage(it.words, it.text, it.widthPx, it.heightPx) }))
 }

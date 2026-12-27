@@ -7,6 +7,11 @@ object FrameDiff {
     const val N = 64
     /** Bu değerin üstü aynı sayfa sayılır (sentetik sette aynı sayfa ≈0,95, farklı sayfalar ≤0,54). */
     const val SAME_PAGE = 0.85f
+    /**
+     * Aralıklı çekimde fotoğrafı ATMAK için eşik. Aynı zemin ve düzendeki farklı iki sayfa ≈0,975 çıkabildiğinden yalnızca neredeyse özdeş
+     * kareler atılır; kaymış tekrarları OCR metni yakalar.
+     */
+    const val SAME_SHOT = 0.99f
 
     /** ARGB pikselleri N×N ortalama-blok gri görüntüye indirger. */
     fun thumb(argb: IntArray, w: Int, h: Int): FloatArray {

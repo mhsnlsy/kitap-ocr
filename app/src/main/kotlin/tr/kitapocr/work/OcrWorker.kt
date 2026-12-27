@@ -13,7 +13,6 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.delay
 import tr.kitapocr.KitapOcrApp
 import tr.kitapocr.R
-import tr.kitapocr.data.PageStatus
 
 /**
  * Bir kitabın bekleyen sayfalarını sırayla işler. Durum her sayfa sonunda veritabanına yazıldığı için
@@ -57,27 +56,20 @@ class OcrWorker(private val ctx: Context, params: WorkerParameters) : CoroutineW
                     delay(20_000)
                 }
                 val page = c.repo.nextPending(bookId) ?: break
-                val total = c.repo.pageList(bookId).size
+                val total = c.repo.pageLites(bookId).size
                 val pending = c.repo.pendingCount(bookId)
                 val done = total - pending
                 runCatching { setForeground(info("${book.title}: sayfa ${page.position + 1}/$total", done, total)) }
                 setProgress(androidx.work.workDataOf("done" to done, "total" to total))
-                val r = c.runner.process(page.id, c.prefs.engine)
-                if (r.isFailure && isStopped) {
-                    c.repo.getPage(page.id)?.let { c.repo.updatePage(it.copy(status = PageStatus.PENDING.name)) }
-                    return Result.retry()
-                }
-                System.gc()
+                c.runner.process(page.id, c.prefs.engine)
             }
             if (isStopped) {
-                // Sistem durdurduysa devam edebilmesi için RUNNING kalan sayfayı geri al
-                c.repo.resetRunning()
                 return Result.retry()
             }
-            c.setActive(bookId, false)
+            if (c.repo.pendingCount(bookId) == 0) c.setActive(bookId, false)
             return Result.success()
         } finally {
-            c.runner.engines.release()
+            c.runner.releaseEngines()
         }
     }
 

@@ -89,9 +89,9 @@ fun PageScreen(c: AppContainer, nav: NavController, pageId: Long) {
                 Button({
                     scope.launch {
                         progress = 0f; err = null
-                        val r = withContext(Dispatchers.Default) { c.runner.process(p.id, engine, { progress = it }) }
+                        val r = c.runner.process(p.id, engine, { progress = it })
                         progress = null
-                        c.runner.engines.release()
+                        c.runner.releaseEngines()
                         r.exceptionOrNull()?.let { err = "OCR hatası: ${it.message}" }
                     }
                 }, Modifier.weight(1f), enabled = progress == null) { Text("Bu sayfayı yeniden OCR") }
@@ -101,9 +101,9 @@ fun PageScreen(c: AppContainer, nav: NavController, pageId: Long) {
             Text("OCR metni (düzenlenebilir)", style = MaterialTheme.typography.titleSmall)
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().height(260.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ scope.launch { c.repo.updatePage(p.copy(correctedText = text.takeIf { it != p.ocrText })) } },
+                Button({ scope.launch { c.repo.setCorrected(p.id, text) } },
                     Modifier.weight(1f), enabled = text != p.effectiveText) { Text("Düzeltmeyi kaydet") }
-                OutlinedButton({ text = p.ocrText.orEmpty(); scope.launch { c.repo.updatePage(p.copy(correctedText = null)) } },
+                OutlinedButton({ text = p.ocrText.orEmpty(); scope.launch { c.repo.setCorrected(p.id, null) } },
                     Modifier.weight(1f), enabled = p.correctedText != null) { Text("Düzeltmeyi geri al") }
             }
             Text("Elle düzeltmeler yeniden OCR sonrasında da korunur; dışa aktarmada kutular düzeltilmiş metne hizalanır. Orijinal görüntü hiçbir zaman değiştirilmez.",

@@ -1,0 +1,131 @@
+package tr.kitapocr
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import tr.kitapocr.core.EpubWriter
+import tr.kitapocr.data.AppDatabase
+import tr.kitapocr.data.CacheGuard
+import tr.kitapocr.data.PageEntity
+import tr.kitapocr.data.PageStatus
+import tr.kitapocr.data.Repository
+import tr.kitapocr.export.ExportKind
+import tr.kitapocr.export.Exporter
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Kalıcı kararlar ve dosya işlemleri; gerçek Room/SQLite üzerinde. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class RepositoryTest {
+    private val ctx: Context = ApplicationProvider.getApplicationContext()
+    private lateinit var db: AppDatabase
+    private lateinit var repo: Repository
+    private var book = 0L
+    private val text = "Bu sayfada anlatılan olaylar İstanbul tarihinin önemli dönemlerinden birine aittir ve kentin sokaklarında yaşayan insanların gündelik hayatını, ticaret ilişkilerini, mahalle dayanışmasını, bayram geleneklerini, deniz ulaşımını, çarşıların düzenini ayrıntılı biçimde ortaya koyan belgelere dayanmaktadır; araştırmacı bunları karşılaştırarak yorumlamıştır."
+
+    @Before fun open() = runBlocking<Unit> {
+        db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
+        repo = Repository(ctx, db); book = repo.createBook("Deneme", "", "", "", "tr")
+    }
+    @After fun close() = db.close()
+
+    private suspend fun add(t: String): Long {
+        val list = repo.pageLites(book); val f = File(ctx.filesDir, "x${System.nanoTime()}.jpg").apply { writeBytes(ByteArray(10)) }
+        val id = db.pages().insert(PageEntity(bookId = book, position = list.size, originalPath = f.path, imagePath = f.path, width = 10, height = 14))
+        ocr(id, t); return id
+    }
+    /** OcrRunner'ın sonuç yazma adımının aynısı. */
+    private suspend fun ocr(id: Long, t: String) { repo.mutatePage(id) { it.copy(status = PageStatus.DONE.name, ocrText = t) }; repo.refreshDuplicates(id) }
+    private suspend fun export(k: ExportKind) = ByteArrayOutputStream().also { Exporter(ctx, repo).write(repo.getBook(book)!!, k, it) }.toByteArray()
+
+    @Test fun keepDecisionSurvivesOcrAndCorrection() = runBlocking<Unit> {
+        val a = add(text); val b = add(text); assertEquals(a, repo.getPage(b)!!.dupOf)
+        repo.keepPage(b); assertNull(repo.getPage(b)!!.dupOf)
+        ocr(b, text); assertNull(repo.getPage(b)!!.dupOf)
+        repo.setCorrected(b, "$text düzeltildi"); ocr(b, text); ocr(a, text)
+        repo.requeueAll(book); ocr(a, text); ocr(b, text); repo.movePage(b, -1); ocr(a, text); ocr(b, text)
+        val p = repo.getPage(b)!!; assertNull(p.dupOf); assertTrue(p.dupKeep); assertEquals("$text düzeltildi", p.correctedText)
+    }
+
+    @Test fun deletingOriginalReleasesCopyAndExportsIt() = runBlocking<Unit> {
+        val a = add(text); val b = add(text); val c = add(text); assertEquals(a, repo.getPage(c)!!.dupOf)
+        val before = export(ExportKind.TXT).decodeToString(); assertEquals(1, Regex("=== Sayfa").findAll(before).count())
+        repo.deletePage(a)
+        assertNull(repo.getPage(b)!!.dupOf); assertEquals(b, repo.getPage(c)!!.dupOf)
+        assertEquals(listOf(0, 1), repo.pageLites(book).map { it.position })
+        add("Bambaşka bir sayfa."); val out = export(ExportKind.TXT).decodeToString()
+        assertTrue("dayanmaktadır" in out); assertEquals(2, Regex("=== Sayfa").findAll(out).count())
+    }
+
+    @Test fun shortRepeatFlagged() = runBlocking<Unit> { val a = add("BİRİNCİ BÖLÜM\nKuruluş"); assertEquals(a, repo.getPage(add("BİRİNCİ BÖLÜM\nKuruluş"))!!.dupOf); assertNull(repo.getPage(add("İKİNCİ BÖLÜM\nKuruluş"))!!.dupOf) }
+
+    @Test fun reOcrOfOriginalUpdatesItsCopies() = runBlocking<Unit> { val a = add(text); val b = add(text); ocr(a, "Artık bambaşka okunan bir metin"); assertNull(repo.getPage(b)!!.dupOf) }
+
+    @Test fun concurrentEditsAreNotLost() = runBlocking<Unit> {
+        val a = add("ilk"); add("diğer"); repo.setCorrected(a, "elle"); repo.movePage(a, 1)
+        ocr(a, "ikinci okuma"); val p = repo.getPage(a)!!; assertEquals("elle", p.correctedText); assertEquals(1, p.position)
+    }
+
+    @Test fun retakeTakesTheSamePlace() = runBlocking<Unit> {
+        add("bir"); val old = add("iki"); add("üç"); val new = add("iki yeni"); repo.replacePage(old, new)
+        assertNull(repo.getPage(old)); assertEquals(listOf("bir", "iki yeni", "üç"), repo.pageList(book).map { it.ocrText })
+    }
+
+    private fun jpeg(w: Int, h: Int): File {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE); setPixel(0, 0, Color.RED) }
+        return File(ctx.cacheDir, "s${System.nanoTime()}.jpg").also { f -> f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+    }
+
+    @Test fun importRotateAndCorruptFiles() = runBlocking<Unit> {
+        val src = jpeg(60, 40); val id = assertNotNull(repo.importImage(book, Uri.fromFile(src)))
+        val orig = repo.getPage(id)!!; val bytes = File(orig.originalPath).readBytes()
+        repo.rotatePage(id, 90, manual = false); var p = repo.getPage(id)!!; assertEquals(40 to 60, p.width to p.height); assertFalse(p.orientFixed)
+        repo.rotatePage(id, 90); p = repo.getPage(id)!!; assertEquals(180, p.rotation); assertTrue(p.orientFixed); assertTrue(File(p.imagePath).exists())
+        repo.rotatePage(id, 180); p = repo.getPage(id)!!; assertEquals(p.originalPath, p.imagePath); assertTrue(bytes.contentEquals(File(p.originalPath).readBytes()))
+        val bad = File(ctx.cacheDir, "bad.jpg").apply { writeText("bu bir görüntü değil") }
+        assertNull(repo.importImage(book, Uri.fromFile(bad))); assertEquals(1, repo.pageLites(book).size)
+    }
+
+    @Test fun cacheCleanupKeepsFileInUse() {
+        val f = CacheGuard.scanFile(ctx).apply { writeBytes(ByteArray(2048)); setLastModified(1000) }
+        CacheGuard.trim(ctx, 1024); CacheGuard.clear(ctx); assertTrue(f.exists())
+        CacheGuard.done(ctx, f); assertFalse(f.exists())
+    }
+
+    /** 1.3.5 veritabanı (sürüm 3) veri kaybetmeden açılır ve aslı silinmiş tekrar serbest kalır. */
+    @Test fun migrationFrom135() = runBlocking<Unit> {
+        val name = "eski.db"; ctx.deleteDatabase(name); val path = ctx.getDatabasePath(name).apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(path, null).use { d ->
+            d.execSQL("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL, publisher TEXT NOT NULL, year TEXT NOT NULL, isbn TEXT NOT NULL, language TEXT NOT NULL, coverPageId INTEGER, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+            d.execSQL("CREATE TABLE pages (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, bookId INTEGER NOT NULL, position INTEGER NOT NULL, originalPath TEXT NOT NULL, imagePath TEXT NOT NULL, processedPath TEXT, width INTEGER NOT NULL, height INTEGER NOT NULL, rotation INTEGER NOT NULL, status TEXT NOT NULL, engine TEXT, language TEXT NOT NULL, ocrJson TEXT, ocrText TEXT, correctedText TEXT, durationMs INTEGER NOT NULL, meanConf REAL NOT NULL, wordCount INTEGER NOT NULL, error TEXT, dupOf INTEGER, updatedAt INTEGER NOT NULL)")
+            d.execSQL("INSERT INTO books VALUES (1,'Kitap','','','','','tr',NULL,1,1)")
+            for ((id, dup) in listOf(1 to "NULL", 2 to "1", 3 to "99")) d.execSQL("INSERT INTO pages VALUES ($id,1,$id,'o','i',NULL,1,1,0,'DONE',NULL,'tur',NULL,'metin','duzeltme',0,0,0,NULL,$dup,1)")
+            d.version = 3
+        }
+        val m = Room.databaseBuilder(ctx, AppDatabase::class.java, name).addMigrations(*AppDatabase.MIGRATIONS).allowMainThreadQueries().build()
+        val ps = m.pages().listByBook(1); assertEquals(listOf(null, 1L, null), ps.map { it.dupOf }); assertTrue(ps.none { it.dupKeep }); assertEquals("duzeltme", ps[0].correctedText); m.close()
+    }
+
+    @Test fun textEpubHasNoImages() = runBlocking<Unit> {
+        add("Metin sunul-"); add("duğunu, gösterir."); val z = java.util.zip.ZipInputStream(export(ExportKind.EPUB_TEXT).inputStream()); val names = ArrayList<String>(); var body = ""
+        while (true) { val e = z.nextEntry ?: break; names += e.name; val t = z.readBytes().decodeToString(); if (e.name.endsWith("s0002.xhtml")) body = t }
+        assertTrue(names.none { it.contains("images") }); assertTrue("Metin sunulduğunu, " in body, body)
+    }
+}

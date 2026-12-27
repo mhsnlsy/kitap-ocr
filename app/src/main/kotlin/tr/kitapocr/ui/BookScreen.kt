@@ -63,8 +63,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tr.kitapocr.AppContainer
-import tr.kitapocr.data.PageEntity
+import tr.kitapocr.data.PageLite
 import tr.kitapocr.export.ExportKind
+
+private fun fileBase(title: String) = title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifEmpty { "kitap" }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,13 +81,14 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
     var exportMenu by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<ExportKind?>(null) }
     var exportProgress by remember { mutableFloatStateOf(-1f) }
-    var pageMenu by remember { mutableStateOf<PageEntity?>(null) }
+    var pageMenu by remember { mutableStateOf<PageLite?>(null) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) scope.launch { busy = "Aktarılıyor…"; c.importUris(bookId, uris) { busy = it }; busy = null }
     }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch { busy = "Aktarılıyor…"; c.importUris(bookId, uris) { busy = it }; busy = null }
     }
+    val total = pages.size; val done = pages.count { it.status == "DONE" }; val errors = pages.count { it.status == "ERROR" }
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val kind = pendingExport; val b = book
         pendingExport = null
@@ -97,13 +100,34 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                 }
             }
             exportProgress = -1f
+            // yarım kalmış bozuk dosya bırakma
+            if (r.isFailure) runCatching { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri) }
             tr.kitapocr.data.CacheGuard.trim(ctx)
-            Toast.makeText(ctx, if (r.isSuccess) "Kaydedildi: ${kind.label}" else "Dışa aktarma hatası: ${r.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, if (r.isSuccess) "Kaydedildi: ${kind.label}" + (if (done < total) " — ${total - done} sayfanın OCR'ı henüz yok" else "") else "Dışa aktarma hatası: ${r.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val both = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        val bk = book
+        if (tree != null && bk != null) scope.launch {
+            exportProgress = 0f
+            val made = ArrayList<android.net.Uri>()
+            val r = runCatching {
+                withContext(Dispatchers.IO) {
+                    val cr = ctx.contentResolver
+                    val dir = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
+                    fun create(k: ExportKind) = (android.provider.DocumentsContract.createDocument(cr, dir, k.mime, fileBase(bk.title) + "." + k.ext) ?: error("Dosya oluşturulamadı")).also { made += it }
+                    val e = create(ExportKind.EPUB_TEXT); val p = create(ExportKind.PDF_LAYOUT)
+                    cr.openOutputStream(e, "wt")!!.buffered().use { eo -> cr.openOutputStream(p, "wt")!!.buffered().use { po -> c.exporter.writeBoth(bk, eo, po) { exportProgress = it } } }
+                }
+            }
+            exportProgress = -1f
+            if (r.isFailure) made.forEach { u -> runCatching { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, u) } }
+            Toast.makeText(ctx, if (r.isSuccess) "EPUB ve PDF kaydedildi" + (if (done < total) " — ${total - done} sayfanın OCR'ı henüz yok" else "") else "Dışa aktarma hatası: ${r.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
         }
     }
 
     val b = book
-    val total = pages.size; val done = pages.count { it.status == "DONE" }; val errors = pages.count { it.status == "ERROR" }
     val running = c.isActive(bookId) && done + errors < total
 
     Scaffold(topBar = {
@@ -114,11 +138,11 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                 Box {
                     IconButton({ exportMenu = true }, enabled = total > 0) { Icon(Icons.Default.Download, "Dışa aktar") }
                     DropdownMenu(exportMenu, { exportMenu = false }) {
+                        DropdownMenuItem({ Text("EPUB + PDF birlikte") }, onClick = { exportMenu = false; both.launch(null) })
                         ExportKind.entries.forEach { k ->
                             DropdownMenuItem({ Text(k.label) }, onClick = {
                                 exportMenu = false; pendingExport = k
-                                val base = (b?.title ?: "kitap").replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifEmpty { "kitap" }
-                                saver.launch("$base.${k.ext}")
+                                saver.launch(fileBase(b?.title ?: "kitap") + "." + k.ext)
                             })
                         }
                     }
@@ -147,9 +171,10 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                             scope.launch { if (errors > 0) c.repo.requeueNotDone(bookId); c.startOcr(bookId) }
                         }, Modifier.weight(1f), enabled = total > 0 && done < total) { Text(if (done == 0) "OCR başlat" else "OCR'a devam et") }
                         OutlinedButton({
-                            scope.launch { pages.forEach { c.repo.requeuePage(it) }; c.startOcr(bookId) }
+                            scope.launch { c.repo.requeueAll(bookId); c.startOcr(bookId) }
                         }, Modifier.weight(1f), enabled = total > 0) { Text("Tümünü yeniden OCR") }
                     }
+                    if (done > 0) Button({ both.launch(null) }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text("EPUB + PDF oluştur") }
                     Text("Önizleme için bir sayfaya dokunun · uzun basınca sayfa işlemleri açılır. OCR arka planda sürer; uygulama kapansa da kaldığı yerden devam eder.",
                         style = MaterialTheme.typography.bodySmall)
                 }
@@ -169,14 +194,14 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                             Box {
                                 TextButton({ pageMenu = p }, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { Text("⋮") }
                                 DropdownMenu(pageMenu?.id == p.id, { pageMenu = null }) {
-                                    DropdownMenuItem({ Text("Sola döndür") }, { pageMenu = null; scope.launch { c.repo.rotatePage(p, -90); c.repo.requeuePage(c.repo.getPage(p.id)!!) } })
-                                    DropdownMenuItem({ Text("Sağa döndür") }, { pageMenu = null; scope.launch { c.repo.rotatePage(p, 90); c.repo.requeuePage(c.repo.getPage(p.id)!!) } })
-                                    DropdownMenuItem({ Text("Öne taşı") }, { pageMenu = null; scope.launch { c.repo.movePage(p, -1) } }, enabled = i > 0)
-                                    DropdownMenuItem({ Text("Arkaya taşı") }, { pageMenu = null; scope.launch { c.repo.movePage(p, 1) } }, enabled = i < pages.lastIndex)
-                                    DropdownMenuItem({ Text("Yeniden OCR") }, { pageMenu = null; scope.launch { c.repo.requeuePage(p); c.startOcr(bookId) } })
-                                    if (p.dupOf != null) DropdownMenuItem({ Text("Tekrar değil, dahil et") }, { pageMenu = null; scope.launch { c.repo.updatePage(p.copy(dupOf = null)) } })
+                                    DropdownMenuItem({ Text("Sola döndür") }, { pageMenu = null; scope.launch { c.repo.rotatePage(p.id, -90) } })
+                                    DropdownMenuItem({ Text("Sağa döndür") }, { pageMenu = null; scope.launch { c.repo.rotatePage(p.id, 90) } })
+                                    DropdownMenuItem({ Text("Öne taşı") }, { pageMenu = null; scope.launch { c.repo.movePage(p.id, -1) } }, enabled = i > 0)
+                                    DropdownMenuItem({ Text("Arkaya taşı") }, { pageMenu = null; scope.launch { c.repo.movePage(p.id, 1) } }, enabled = i < pages.lastIndex)
+                                    DropdownMenuItem({ Text("Yeniden OCR") }, { pageMenu = null; scope.launch { c.repo.requeuePage(p.id); c.startOcr(bookId) } })
+                                    if (p.dupOf != null) DropdownMenuItem({ Text("Tekrar değil, dahil et") }, { pageMenu = null; scope.launch { c.repo.keepPage(p.id) } })
                                     DropdownMenuItem({ Text("Kapak yap") }, { pageMenu = null; b?.let { bk -> scope.launch { c.repo.updateBook(bk.copy(coverPageId = p.id)) } } })
-                                    DropdownMenuItem({ Text("Sil") }, { pageMenu = null; scope.launch { c.repo.deletePage(p) } })
+                                    DropdownMenuItem({ Text("Sil") }, { pageMenu = null; scope.launch { c.repo.deletePage(p.id) } })
                                 }
                             }
                         }

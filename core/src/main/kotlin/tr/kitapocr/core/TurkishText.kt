@@ -8,5 +8,5 @@ object TurkishText {
         "ı" to "ı", "ɪ" to "ı",
     )
     fun fixChar(c: String): String = map[c] ?: c
-    fun fix(s: String): String = buildString { for (ch in s) append(fixChar(ch.toString())) }
+    fun fix(s: String): String = buildString { for (ch in java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC)) append(fixChar(ch.toString())) }
 }

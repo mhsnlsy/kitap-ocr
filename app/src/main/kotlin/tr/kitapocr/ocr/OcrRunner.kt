@@ -2,6 +2,14 @@ package tr.kitapocr.ocr
 
 import android.content.Context
 import android.graphics.Bitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import tr.kitapocr.core.GrayImage
@@ -108,68 +116,73 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
         return raw.copy(words = words, text = tr.kitapocr.core.Dehyphenate.apply(words.toPlainText()))
     }
 
-    /** Verilen OCR sonucunu sayfaya yazar (elle düzeltmeye dokunmaz). */
-    suspend fun applyResult(pageId: Long, res: OcrPageResult) {
-        val page = repo.getPage(pageId) ?: return
-        repo.updatePage(page.copy(
-            status = PageStatus.DONE.name, engine = res.engine, language = "tur",
-            ocrJson = OcrJson.encodeToString(res), ocrText = res.text, durationMs = res.durationMs,
-            meanConf = res.meanConfidence, wordCount = res.words.size, error = null,
-            correctedText = page.correctedText?.takeIf { it != res.text },
-        ))
-        markDuplicate(pageId)
-    }
+    /**
+     * Motorlar tek bir native örnek paylaşır ve aynı anda iki işten kullanılamaz; ortada kapatılmaları da uygulamayı çökertir.
+     * Canlı tarama, arka plan işi, tek sayfa OCR ve karşılaştırma bu kilitle sıraya girer.
+     */
+    private val engineLock = Mutex()
 
-    /** Sayfa metni, kitaptaki önceki (tekrar olmayan) sayfaya çok benziyorsa tekrar olarak işaretler; aksi hâlde işareti kaldırır. */
-    suspend fun markDuplicate(pageId: Long) {
-        val page = repo.getPage(pageId) ?: return
-        val prev = repo.pageList(page.bookId).lastOrNull { it.position < page.position && it.dupOf == null && it.status == PageStatus.DONE.name }
-        val sim = if (prev == null) -1f else tr.kitapocr.core.TextSimilarity.jaccard(prev.effectiveText, page.effectiveText)
-        val dup = if (sim >= tr.kitapocr.core.TextSimilarity.DUPLICATE) prev?.id else null
-        if (dup != page.dupOf) repo.updatePage(page.copy(dupOf = dup))
-    }
+    suspend fun <T> withEngines(block: suspend () -> T): T = engineLock.withLock { withContext(Dispatchers.Default) { block() } }
 
-    /** Sayfayı işler ve sonucu veritabanına yazar. Elle düzeltilmiş metne DOKUNMAZ. */
-    /** Sayfa yan/ters çekilmişse türev döndürme uygular (orijinal dosya korunur). Döndürme yapıldıysa true. */
-    suspend fun autoOrient(pageId: Long): Boolean {
-        val p = repo.getPage(pageId) ?: return false
-        val bmp = BitmapIo.decodeSampled(p.imagePath, 1600)
+    /** Kullanan iş varsa bitmesini bekler, sonra belleği boşaltır. */
+    suspend fun releaseEngines() = withContext(NonCancellable) { engineLock.withLock { engines.release() } }
+
+    /** Sayfa yan/ters çekilmişse türev döndürme uygular (orijinal dosya korunur). Elle döndürülmüş sayfaya karışmaz. */
+    private suspend fun autoOrient(page: PageEntity) {
+        if (!prefs.autoOrient || page.orientFixed) return
+        val bmp = BitmapIo.decodeSampled(page.imagePath, 1600)
         val img = BitmapIo.toRaster(bmp); bmp.recycle()
         val r = tr.kitapocr.core.Orientation.detect(engines.paddle(), img)
-        if (r.quarters == 0) return false
-        repo.rotatePage(p, r.quarters * 90)
-        return true
+        if (r.quarters != 0) repo.rotatePage(page.id, r.quarters * 90, manual = false)
     }
 
+    /**
+     * Sayfayı işler ve sonucu veritabanına yazar. Elle düzeltilmiş metne ve "tekrar değil" kararına DOKUNMAZ.
+     * [onReady] sayfa yönü kesinleşip okuma başlamadan hemen önce çağrılır.
+     */
     suspend fun process(pageId: Long, choice: EngineChoice, onProgress: ((Float) -> Unit)? = null,
-                        onWords: ((List<WordBox>) -> Unit)? = null, skipOrient: Boolean = false): Result<PageEntity> = runCatching {
-        if (!skipOrient && prefs.autoOrient) runCatching { autoOrient(pageId) }
-        val page = repo.getPage(pageId) ?: error("Sayfa bulunamadı")
-        repo.updatePage(page.copy(status = PageStatus.RUNNING.name, error = null))
-        try {
-            val prepared = prepare(page)
-            var processedPath: String? = null
-            if (prefs.anyPreprocessing() || prepared.skew != 0f) {
-                val f = repo.derivedFile(page.bookId, "proc_${page.id}.jpg")
-                val bmp = BitmapIo.toBitmap(prepared.gray?.toRgb() ?: prepared.rgb)
-                FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }; bmp.recycle()
-                processedPath = f.path
+                        onWords: ((List<WordBox>) -> Unit)? = null, onReady: ((PageEntity) -> Unit)? = null): Result<PageEntity> {
+        val before = repo.getPage(pageId) ?: return Result.failure(IllegalStateException("Sayfa bulunamadı"))
+        return try {
+            withEngines {
+                repo.mutatePage(pageId) { it.copy(status = PageStatus.RUNNING.name, error = null) }
+                try { autoOrient(before) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                val page = repo.mutatePage(pageId) { it.copy(status = PageStatus.RUNNING.name, error = null) } ?: error("Sayfa silinmiş")
+                onReady?.invoke(page)
+                val prepared = prepare(page)
+                var processedPath: String? = null
+                if (prefs.anyPreprocessing() || prepared.skew != 0f) {
+                    val f = repo.derivedFile(page.bookId, "proc_${page.id}.jpg")
+                    val bmp = BitmapIo.toBitmap(prepared.gray?.toRgb() ?: prepared.rgb)
+                    FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }; bmp.recycle()
+                    processedPath = f.path
+                }
+                val res = runEngines(prepared, choice, onProgress, onWords)
+                currentCoroutineContext().ensureActive()
+                val saved = repo.mutatePage(pageId) { cur ->
+                    // OCR sürerken sayfa döndürüldüyse kutular artık bu görüntüye uymaz: yeniden sıraya al
+                    if (cur.imagePath != page.imagePath) cur.copy(status = PageStatus.PENDING.name)
+                    else cur.copy(
+                        status = PageStatus.DONE.name, engine = res.engine, language = "tur",
+                        ocrJson = OcrJson.encodeToString(res), ocrText = res.text,
+                        durationMs = res.durationMs, meanConf = res.meanConfidence, wordCount = res.words.size,
+                        processedPath = processedPath, error = null,
+                        correctedText = cur.correctedText?.takeIf { it != res.text },
+                    )
+                } ?: error("Sayfa silinmiş")
+                repo.refreshDuplicates(pageId)
+                Result.success(repo.getPage(pageId) ?: saved)
             }
-            val res = runEngines(prepared, choice, onProgress, onWords)
-            val updated = page.copy(
-                status = PageStatus.DONE.name, engine = res.engine, language = "tur",
-                ocrJson = OcrJson.encodeToString(res), ocrText = res.text,
-                durationMs = res.durationMs, meanConf = res.meanConfidence, wordCount = res.words.size,
-                processedPath = processedPath, error = null,
-                // elle düzeltme korunur; OCR metniyle aynıysa gereksiz kopya tutulmaz
-                correctedText = page.correctedText?.takeIf { it != res.text },
-            )
-            repo.updatePage(updated)
-            markDuplicate(pageId)
-            updated
-        } catch (t: Throwable) {
-            repo.getPage(pageId)?.let { repo.updatePage(it.copy(status = PageStatus.ERROR.name, error = t.message ?: t.javaClass.simpleName)) }
-            throw t
+        } catch (e: CancellationException) {
+            // yarıda kesilen sayfa "İşleniyor"da takılı kalmasın
+            withContext(NonCancellable) {
+                repo.mutatePage(pageId) { if (it.status != PageStatus.RUNNING.name) it
+                    else it.copy(status = if (before.status == PageStatus.DONE.name && it.ocrJson != null) before.status else PageStatus.PENDING.name) }
+            }
+            throw e
+        } catch (t: Throwable) { // OutOfMemoryError dahil
+            repo.mutatePage(pageId) { it.copy(status = PageStatus.ERROR.name, error = t.message ?: t.javaClass.simpleName) }
+            Result.failure(t)
         }
     }
 }

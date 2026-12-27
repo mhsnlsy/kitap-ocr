@@ -97,8 +97,9 @@ class PaddleOcr(
             for (item in grp.items) {
                 val l = item.payload as Line
                 val p = prev
-                val sameRow = p != null && grp.column == prevColumn && l.bb[0] >= p.bb[0] &&
-                    ReadingOrder.vOverlap(OrderItem(p.bb[0], p.bb[1], p.bb[2], p.bb[3], p), OrderItem(l.bb[0], l.bb[1], l.bb[2], l.bb[3], l)) >= 0.35f
+                val pi = p?.let { OrderItem(it.bb[0], it.bb[1], it.bb[2], it.bb[3], it) }
+                val sameRow = pi != null && grp.column == prevColumn && item.x0 >= pi.x0 &&
+                    ReadingOrder.xOverlap(pi, item) <= 0.3f && ReadingOrder.vOverlap(pi, item) >= 0.35f
                 if (p != null && grp.column == prevColumn && !sameRow) {
                     val lh = (l.bb[3] - l.bb[1]).coerceAtLeast(1f)
                     if (l.bb[1] - p.bb[3] > lh * 0.9f) blockNo++
@@ -121,6 +122,10 @@ class PaddleOcr(
         val ms = (System.nanoTime() - t0) / 1_000_000
         return OcrPageResult("PaddleOCR (PP-OCRv6)", "tur", img.width, img.height, words, ms)
     }
+
+    /** Yön denetimi için yalnızca en geniş [max] satırı okur. */
+    fun readSample(img: RasterImage, boxes: List<RotBox>, max: Int): List<WordPart> =
+        boxes.sortedByDescending { it.w * it.h }.take(max).mapNotNull { recognizeLine(img, it) }.flatMap { it.words }
 
     /** Canlı gösterim için bir satırın kelime kutuları (normalize; satır/blok sırası henüz kesin değil). */
     private fun lineBoxes(l: Line, img: RasterImage): List<WordBox> = l.words.map { wp ->

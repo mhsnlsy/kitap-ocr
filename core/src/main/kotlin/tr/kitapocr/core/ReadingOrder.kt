@@ -63,21 +63,27 @@ object ReadingOrder {
         return ov / minOf(a.y1 - a.y0, b.y1 - b.y0).coerceAtLeast(1f)
     }
 
+    /** İki kutunun yatay örtüşmesi, dar kutunun genişliğinin oranı olarak. */
+    fun xOverlap(a: OrderItem, b: OrderItem): Float = (minOf(a.x1, b.x1) - maxOf(a.x0, b.x0)) / minOf(a.x1 - a.x0, b.x1 - b.x0).coerceAtLeast(1f)
+
     /**
-     * Kutuları satırlara kümeler (dikey örtüşme ≥ %50; eğri sayfada satır sonundaki ayrı tespit kutusu da aynı satıra girer),
+     * Kutuları satırlara kümeler (dikey örtüşme ≥ %35, yatayda ayrık; eğri sayfada satır sonundaki ayrı tespit kutusu da aynı satıra girer),
      * satırları yukarıdan aşağı, satır içini soldan sağa sıralar.
      */
-    fun rowsLeftToRight(items: List<OrderItem>): List<OrderItem> {
+    fun rowsLeftToRight(items: List<OrderItem>): List<OrderItem> = rows(items).flatMap { r -> r.sortedBy { it.x0 } }
+
+    fun rows(items: List<OrderItem>): List<List<OrderItem>> {
         val rows = ArrayList<MutableList<OrderItem>>()
         for (it in items.sortedBy { (it.y0 + it.y1) / 2 }) {
             var best = -1; var bestOv = 0.35f
             for ((i, r) in rows.withIndex()) {
+                if (r.any { m -> xOverlap(m, it) > 0.3f }) continue // üst üste binen iki kutu aynı satırın parçaları olamaz (eğik sayfa)
                 val ov = r.maxOf { m -> vOverlap(m, it) }
                 if (ov >= bestOv) { bestOv = ov; best = i }
             }
             if (best >= 0) rows[best].add(it) else rows.add(mutableListOf(it))
         }
         rows.sortBy { r -> r.map { (it.y0 + it.y1) / 2 }.average() }
-        return rows.flatMap { r -> r.sortedBy { it.x0 } }
+        return rows
     }
 }

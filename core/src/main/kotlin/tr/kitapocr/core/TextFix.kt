@@ -1,37 +1,74 @@
 package tr.kitapocr.core
 
-/** Satır sonu tirelerini birleştirme ve sayfa tekrarı algılama (saf metin işlemleri). */
+/** Satır ve sayfa sonu tirelerini birleştirme (saf metin işlemleri). */
 object Dehyphenate {
     private const val HY = "\\-\\u2010\\u2011\\u2012\\u2013\\u00AD\\u00AC"
-    private val inPage = Regex("(\\p{L}{2,})[$HY][ \\t]*\\r?\\n[ \\t]*(\\p{Ll}\\p{L}*)")
-    private val endsHyphen = Regex("\\p{L}{2,}[$HY][ \\t]*$")
-    private val startsWord = Regex("^\\s*(\\p{Ll}\\p{L}*)")
+    /** Bölünmüş sözcüğün sonraki parçası: harfler, kesme işaretli ek, iç tireler ve ARDINDAKİ noktalama + dipnot sayısı. */
+    private const val TAIL = "(\\p{L}[\\p{L}\\p{M}]*)((?:['\\u2019]\\p{L}+)?(?:-\\p{L}+)*[.,;:!?\\u2026)\\]\\u00BB\"\\u201D'\\u2019]*(?:[0-9]{1,3}(?=\\s|$))?)"
+    private val inPage = Regex("(?<![\\p{L}\\p{M}])([\\p{L}\\p{M}]{2,})([$HY])[ \\t]*\\r?\\n([ \\t]*\\r?\\n)?[ \\t]*(\\p{L}[\\p{L}\\p{M}]*)")
+    private val numberRange = Regex("([0-9])[-\\u2013][ \\t]*\\r?\\n[ \\t]*([0-9])")
+    private val endsHyphen = Regex("(?<![\\p{L}\\p{M}])([\\p{L}\\p{M}]{2,})([$HY])[ \\t]*$")
+    private val startsWord = Regex("^\\s*$TAIL")
+    private const val VOWELS = "aeıioöuüâîûAEIİOÖUÜÂÎÛ"
 
-    /**
-     * Satır sonunda tireyle bölünmüş sözcükleri birleştirir: "ya-\nzılmış" → "yazılmış".
-     * Sonraki satır büyük harfle başlıyorsa (örn. "Türk-\nİslam") gerçek tire sayılır ve korunur.
-     */
-    fun apply(text: String): String = inPage.replace(text) { it.groupValues[1] + it.groupValues[2] }
+    /** Bölünmüş iki parçanın nasıl birleşeceğini söyler: bitişik sözcük, gerçek tireli sözcük ya da null (dokunma). */
+    fun join(a: String, hyphen: Char, b: String): String? {
+        val glued = a + b; val real = "$a-$b"
+        if (hyphen == '\u00AD' || hyphen == '\u00AC') return glued                       // yumuşak tire: her zaman satır sonu bölmesi
+        if (b[0].isUpperCase() && !a.all { it.isUpperCase() }) return if (a[0].isUpperCase()) real else null  // Türk-İslam
+        if (!Lexicon.available) return glued
+        if (Lexicon.contains(real)) return real                                            // sosyo-ekonomik, demir-çelik
+        if (Lexicon.contains(glued)) return glued                                          // ya-zılmış
+        if (hyphen == '\u2013' || hyphen == '\u2012') return null                         // uzun çizgi ara söz de olabilir; sözlük onaylamadıkça birleştirme
+        // çekim eki almış gerçek tireli sözcük: sosyo-ekonomik|lerin
+        for (k in b.length - 1 downTo 4) if (Lexicon.contains("$a-${b.substring(0, k)}")) return real
+        // Türkçe hece bölmesinde ünsüzle biten parçadan sonra ünlü gelmez (servet-i, sosyal-ekonomik)
+        if (a.last() !in VOWELS && b[0] in VOWELS && Lexicon.contains(a) && (b.length == 1 || b.length >= 4)) return real
+        // iki tarafı da uzun ve geçerli, bitişiği bilinmeyen sözcük: kültürel-ekonomik
+        if (a.length >= 6 && b.length >= 6 && Lexicon.contains(a) && Lexicon.contains(b)) return real
+        return glued
+    }
 
-    /** Sayfa sonundaki tireli sözcüğü sonraki sayfanın ilk sözcüğüyle birleştirir. */
+    /** Satır sonunda tireyle bölünmüş sözcükleri birleştirir: "ya-\nzılmış" → "yazılmış", "sosyo-\nekonomik" → "sosyo-ekonomik". */
+    fun apply(text: String): String {
+        var cur = text
+        repeat(4) { // "siyasi-\nekonomik-\ntoplumsal" gibi zincirler için yinele
+            val next = inPage.replace(cur) { m ->
+                val (a, h, para, b) = m.destructured
+                val j = join(a, h[0], b)
+                // araya paragraf girmişse yalnızca sözlük sonucu doğruluyorsa birleştir
+                if (j == null || para.isNotEmpty() && !Lexicon.contains(j)) m.value else j
+            }
+            if (next == cur) return numberRange.replace(cur) { m -> m.groupValues[1] + "-" + m.groupValues[2] }
+            cur = next
+        }
+        return numberRange.replace(cur) { m -> m.groupValues[1] + "-" + m.groupValues[2] }
+    }
+
+    /** Sayfa sonundaki tireli sözcüğü sonraki (boş olmayan) sayfanın ilk sözcüğüyle, ardındaki noktalamayla birlikte birleştirir. */
     fun joinAcrossPages(texts: List<String>): List<String> {
         val out = texts.toMutableList()
         for (i in 0 until out.size - 1) {
             val a = out[i].trimEnd()
-            if (!endsHyphen.containsMatchIn(a)) continue
-            val m = startsWord.find(out[i + 1]) ?: continue
-            out[i] = a.dropLast(1) + m.groupValues[1]
-            out[i + 1] = out[i + 1].substring(m.range.last + 1).trimStart(' ', '\t')
+            val e = endsHyphen.find(a) ?: continue
+            val n = (i + 1 until out.size).firstOrNull { out[it].isNotBlank() } ?: break
+            val m = startsWord.find(out[n]) ?: continue
+            val j = join(e.groupValues[1], e.groupValues[2][0], m.groupValues[1]) ?: continue
+            out[i] = a.substring(0, e.range.first) + j + m.groupValues[2]
+            out[n] = out[n].substring(m.range.last + 1).trimStart(' ', '\t', '\r', '\n')
         }
         return out
     }
 }
 
+/** Sayfa tekrarı algılama. */
 object TextSimilarity {
-    private fun tokens(s: String): Set<String> =
-        Regex("\\p{L}{3,}").findAll(s.lowercase(java.util.Locale("tr"))).map { it.value }.toSet()
+    private fun lower(s: String) = Lexicon.lower(s)
+    private fun tokens(s: String): Set<String> = Regex("\\p{L}{3,}|[0-9]{2,}").findAll(lower(s)).map { it.value }.toSet()
+    /** Rakamlar ve Roma rakamları: "Bölüm I" ile "Bölüm II" aynı sayfa değildir. */
+    private fun numbers(s: String): List<String> = Regex("[0-9]+|\\b[IVXL]+\\b").findAll(s).map { it.value }.sorted().toList()
 
-    /** Jaccard benzerliği (0..1); çok kısa metinlerde (≤ [minTokens] sözcük) -1 döner: karşılaştırma güvenilmez. */
+    /** Jaccard benzerliği (0..1); çok kısa metinlerde (< [minTokens] sözcük) -1 döner. */
     fun jaccard(a: String, b: String, minTokens: Int = 25): Float {
         val ta = tokens(a); val tb = tokens(b)
         if (ta.size < minTokens || tb.size < minTokens) return -1f
@@ -39,5 +76,21 @@ object TextSimilarity {
         return inter.toFloat() / (ta.size + tb.size - inter)
     }
 
-    const val DUPLICATE = 0.9f
+    /** Aynı sayfanın iki ayrı OCR'ında birkaç sözcük farklı okunur; farklı sayfalar bu değerin çok altında kalır. */
+    const val DUPLICATE = 0.7f
+    private const val SHORT = 0.88f
+
+    /** İki sayfa metni aynı sayfanın tekrarı mı? Kısa sayfalar (bölüm başlığı, ithaf) harf dizisi karşılaştırmasıyla denetlenir. */
+    fun isDuplicate(a: String, b: String): Boolean {
+        val j = jaccard(a, b)
+        if (j >= 0f) return j >= DUPLICATE
+        val ca = lower(a).filter { it.isLetterOrDigit() }; val cb = lower(b).filter { it.isLetterOrDigit() }
+        if (ca.length < 4 || cb.length < 4) return false
+        if (numbers(a) != numbers(b)) return false
+        val longest = maxOf(ca.length, cb.length)
+        if (kotlin.math.abs(ca.length - cb.length) > longest * (1 - SHORT)) return false
+        return 1f - TextMetrics.levenshtein(ca.toList(), cb.toList()).toFloat() / longest >= SHORT
+    }
+
+    fun isShort(s: String) = tokens(s).size < 25
 }

@@ -20,16 +20,16 @@ object Orientation {
         return cur
     }
 
-    private fun score(r: OcrPageResult): Double {
-        val chars = r.words.sumOf { it.text.length }
+    private fun score(r: List<PaddleOcr.WordPart>): Double {
+        val chars = r.sumOf { it.text.length }
         if (chars < 8) return 0.0
-        return r.words.sumOf { it.conf.toDouble() * it.text.length } / chars
+        return r.sumOf { it.conf.toDouble() * it.text.length } / chars
     }
 
     /** Dikey çizgi alanı / toplam çizgi alanı; > 0,5 ise sayfa yan dönük. */
-    fun verticalFraction(ocr: PaddleOcr, img: RasterImage): Double {
+    fun verticalFraction(boxes: List<PaddleOcr.RotBox>): Double {
         var v = 0.0; var hz = 0.0
-        for (b in ocr.detect(img)) {
+        for (b in boxes) {
             val a = (b.w * b.h).toDouble()
             when {
                 b.h > b.w * 1.3 -> v += a
@@ -41,11 +41,18 @@ object Orientation {
 
     class Result(val quarters: Int, val score: Double, val tried: Map<Int, Double>)
 
-    /** Sayfayı dik hâle getirmek için saat yönünde gereken çeyrek dönüş sayısı (0..3). [img] ~1600 px uzun kenar önerilir. */
-    fun detect(ocr: PaddleOcr, img: RasterImage, good: Double = 0.85): Result {
+    /**
+     * Sayfayı dik hâle getirmek için saat yönünde gereken çeyrek dönüş sayısı (0..3). [img] ~1600 px uzun kenar önerilir.
+     * Tüm sayfa değil, en geniş [sample] satır okunur. Kanıt zayıfsa (az yazı, düşük güven) sayfaya dokunulmaz.
+     */
+    fun detect(ocr: PaddleOcr, img: RasterImage, good: Double = 0.85, sample: Int = 12): Result {
         val tried = LinkedHashMap<Int, Double>()
-        fun s(q: Int): Double = tried.getOrPut(q) { score(ocr.recognize(rotateCw(img, q))) }
-        val first = if (verticalFraction(ocr, img) > 0.5) 1 else 0
+        val base = ocr.detect(img)
+        fun s(q: Int): Double = tried.getOrPut(q) {
+            val r = rotateCw(img, q)
+            score(ocr.readSample(r, if (q == 0) base else ocr.detect(r), sample))
+        }
+        val first = if (verticalFraction(base) > 0.5) 1 else 0
         val a = s(first)
         if (a >= good) return Result(first, a, tried)
         val b = s((first + 2) % 4)
@@ -57,6 +64,7 @@ object Orientation {
             val top = cand.maxBy { it.second }
             if (top.second > maxOf(a, b) + 0.1) best = top.first
         }
-        return Result(best, tried[best] ?: 0.0, tried)
+        val sc = tried[best] ?: 0.0
+        return if (sc < 0.6) Result(0, sc, tried) else Result(best, sc, tried)
     }
 }

@@ -1,14 +1,13 @@
 package tr.kitapocr.core
 
 import kotlin.test.Test
-import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class TextFixTest {
     @Test fun inPage() {
         assertEquals("Bu yazılmış bir metindir.\nDevamı var.", Dehyphenate.apply("Bu ya-\nzılmış bir metindir.\nDevamı var."))
-        assertEquals("Türk-\nİslam sentezi", Dehyphenate.apply("Türk-\nİslam sentezi"))
+        assertEquals("Türk-İslam sentezi", Dehyphenate.apply("Türk-\nİslam sentezi"))
         assertEquals("kitabın kapa\u011fı", Dehyphenate.apply("kitabın kapa-\n\u011fı"))
         assertEquals("tire - ayrı\nsatır", Dehyphenate.apply("tire - ayrı\nsatır"))
         assertEquals("sözcük ¬\nbaşka", Dehyphenate.apply("sözcük ¬\nbaşka"))
@@ -55,6 +54,12 @@ class PageNumbersTest {
 class RowOrderTest {
     private fun it(x0: Float, y0: Float, x1: Float, y1: Float, id: String) = OrderItem(x0, y0, x1, y1, id)
 
+    /** 2° eğik sayfada satır kutuları dikeyde örtüşür; satırlar yine de karışmamalı. */
+    @Test fun skewedLinesStaySeparate() {
+        val items = (0 until 6).map { it(100f, 100f + it * 40, if (it == 3) 600f else 900f, 158f + it * 40, "s$it") }
+        assertEquals((0 until 6).map { "s$it" }, ReadingOrder.rowsLeftToRight(items).map { it.payload as String })
+    }
+
     @Test fun lineEndPieceJoinsItsRow() {
         // satır 4: uzun kutu + sağ uçta ayrı "sayısız" kutusu, eğri sayfa nedeniyle 12 px yukarıda ve 14 px'e kadar 'aşağıda' bitiyor
         val items = listOf(
@@ -73,9 +78,8 @@ class ConsensusTest {
 
     @Test fun repairsConfusableLetters() {
         assertEquals("sığdırmaya", Consensus.repairWord("siğdırmaya"))
-        assertEquals("kısa", Consensus.repairWord("kisa"))
-        assertEquals("yıllardır,", Consensus.repairWord("yillardir,"))
-        assertEquals("(söyle)", Consensus.repairWord("(soyle)"))
+        assertEquals("kalkışmak,", Consensus.repairWord("kalkişmak,"))
+        assertEquals("(sunulduğunu)", Consensus.repairWord("(sunuldugunu)"))
     }
 
     @Test fun leavesValidAndUnknownWordsAlone() {

@@ -21,10 +21,13 @@ object BookLookup {
     private fun year(s: String) = Regex("(1[0-9]{3}|20[0-9]{2})").find(s)?.value.orEmpty()
     private fun join(title: String, sub: String) = if (sub.isBlank() || title.contains(sub, true)) title else "$title: $sub"
 
-    fun parseGoogle(json: String): BookInfo? = runCatching {
+    /** [isbn] verilirse ve yanıt ISBN listesi içeriyorsa eşleşmeyen kitap reddedilir (Google bazen ilgisiz sonuç döndürür). */
+    fun parseGoogle(json: String, isbn: String? = null): BookInfo? = runCatching {
         val v = Json.parseToJsonElement(json).obj()?.get("items").arr()?.firstOrNull().obj()?.get("volumeInfo").obj() ?: return null
         val title = v["title"].str()
         if (title.isBlank()) return null
+        val ids = v["industryIdentifiers"].arr()?.mapNotNull { Isbn.normalize(it.obj()?.get("identifier").str()) }.orEmpty()
+        if (isbn != null && ids.isNotEmpty() && Isbn.normalize(isbn) !in ids) return null
         BookInfo(join(title, v["subtitle"].str()), v["authors"].arr()?.map { it.str() }?.filter { it.isNotBlank() }?.joinToString(", ").orEmpty(),
             v["publisher"].str(), year(v["publishedDate"].str()), v["language"].str())
     }.getOrNull()

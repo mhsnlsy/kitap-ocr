@@ -142,7 +142,7 @@ fun statusLabel(s: String) = when (s) { "DONE" -> "OCR tamam"; "RUNNING" -> "Ä°Å
 fun BookCard(c: AppContainer, b: BookEntity, st: BookStats?, onClick: () -> Unit) {
     var coverPath by remember(b.id, b.coverPageId, st?.total) { mutableStateOf<String?>(null) }
     androidx.compose.runtime.LaunchedEffect(b.id, b.coverPageId, st?.total) {
-        val pages = c.repo.pageList(b.id)
+        val pages = c.repo.pageLites(b.id)
         coverPath = (pages.firstOrNull { it.id == b.coverPageId } ?: pages.firstOrNull())?.imagePath
     }
     val bmp by rememberBitmap(coverPath, 300)

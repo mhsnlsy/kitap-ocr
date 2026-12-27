@@ -50,8 +50,20 @@ data class PageEntity(
     val error: String? = null,
     /** Önceki bir sayfanın tekrarıysa o sayfanın kimliği; tekrarlar dışa aktarılmaz. */
     val dupOf: Long? = null,
+    /** Kullanıcı "Tekrar değil, dahil et" dedi: yeniden OCR, düzeltme ya da taşıma bu kararı değiştirmez. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val dupKeep: Boolean = false,
+    /** Kullanıcı sayfayı elle döndürdü: otomatik yön denetimi artık karışmaz. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val orientFixed: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val statusEnum: PageStatus get() = runCatching { PageStatus.valueOf(status) }.getOrDefault(PageStatus.PENDING)
     val effectiveText: String get() = correctedText ?: ocrText.orEmpty()
 }
+
+/** Liste ekranları için hafif görünüm: OCR JSON'u her veritabanı değişiminde yeniden okunmasın (uzun kitapta ekranı yavaşlatıyordu). */
+data class PageLite(
+    val id: Long, val bookId: Long, val position: Int, val imagePath: String, val status: String,
+    val engine: String?, val dupOf: Long?, val updatedAt: Long,
+)
+
+data class PageText(val id: Long, val position: Int, val dupOf: Long?, val dupKeep: Boolean, val status: String, val text: String)

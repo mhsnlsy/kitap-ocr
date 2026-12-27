@@ -54,7 +54,7 @@ fun CompareScreen(c: AppContainer, nav: NavController, pageId: Long) {
     fun run() = scope.launch {
         busy = true; err = null
         runCatching {
-            withContext(Dispatchers.Default) {
+            c.runner.withEngines {
                 val page = c.repo.getPage(pageId)!!
                 val prep = c.runner.prepare(page)
                 val list = listOf(EngineChoice.PADDLE, EngineChoice.TESSERACT, EngineChoice.HYBRID).map { e ->
@@ -64,11 +64,11 @@ fun CompareScreen(c: AppContainer, nav: NavController, pageId: Long) {
                     val res = r.copy(durationMs = ms)
                     Row3(e.label, res, reference.takeIf { it.isNotBlank() }?.let { TextMetrics.evaluate(it, res.text) })
                 }
-                c.runner.engines.release()
                 list
             }
         }.onSuccess { rows = it; ranWithRef = reference.isNotBlank() }.onFailure { err = "Karşılaştırma hatası: ${it.message}" }
         busy = false
+        c.runner.releaseEngines()
     }
 
     Scaffold(topBar = {

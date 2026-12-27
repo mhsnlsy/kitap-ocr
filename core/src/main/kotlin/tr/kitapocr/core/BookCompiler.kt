@@ -1,0 +1,342 @@
+package tr.kitapocr.core
+
+/** Derleyici girdisi: bir sayfanın OCR sonucu (elle düzeltildiyse [edited] ve düzeltilmiş [text]). */
+class SourcePage(val words: List<WordBox>, val text: String, val widthPx: Int, val heightPx: Int, val edited: Boolean = false)
+
+enum class SectionKind(val epubType: String, val label: String) {
+    TITLE("titlepage", "İç kapak"), COLOPHON("copyright-page", "Künye"), TOC("toc", "İçindekiler"), BODY("chapter", "Metin"),
+}
+
+/** Akış öğeleri. [Piece.page] > 0: o taranmış sayfa bu parçadan önce başlar. */
+sealed class Block {
+    class Piece(val page: Int, val text: String)
+    class Heading(val text: String, val level: Int, val page: Int) : Block()
+    class Para(val pieces: MutableList<Piece>) : Block() { val text get() = pieces.joinToString(" ") { it.text } }
+    /** Satır düzeni korunan metin (iç kapak, künye). */
+    class Lines(val lines: List<String>, val page: Int, val big: Set<Int> = emptySet()) : Block()
+    class TocEntry(val title: String, val printed: String, val level: Int, val page: Int) : Block() { var target: Int = 0 }
+    class Note(val text: String) : Block()
+}
+
+class Section(val kind: SectionKind, var title: String, val blocks: MutableList<Block> = ArrayList(), val epubType: String = kind.epubType)
+
+/** Tek OCR'ın derlenmiş hâli. EPUB bu yapıdan, PDF aynı kitabın aynı sayfalarından üretilir. */
+class CompiledBook(val meta: BookMeta, val sections: List<Section>, val pageCount: Int)
+
+/**
+ * OCR sayfalarını kitaba dönüştürür: iç kapak, yayınevi/künye, içindekiler, önsöz ve bölümler ayrılır; üst başlık ve sayfa numaraları
+ * atılır; sayfa sınırını aşan paragraf ve sözcükler birleşir; dipnotlar bölündükleri paragrafın arkasına alınır.
+ */
+object BookCompiler {
+    // ------------------------------------------------------------------ satırlar
+    internal class Line(val text: String, val block: Int, val x0: Float, val x1: Float, val y0: Float, val y1: Float, var rel: Float = 1f)
+
+    /** Türkçe harf ve noktalama farklarını yok sayan karşılaştırma anahtarı ("ÖNSÖz" = "Önsöz"). */
+    internal fun fold(s: String): String = buildString {
+        for (c in Lexicon.lower(s)) when (c) {
+            'ı' -> append('i'); 'ö' -> append('o'); 'ü', 'û' -> append('u'); 'ş' -> append('s'); 'ç' -> append('c'); 'ğ' -> append('g'); 'â' -> append('a'); 'î' -> append('i')
+            else -> if (c.isLetterOrDigit()) append(c) else if (isNotEmpty() && last() != ' ') append(' ')
+        }
+    }.trim()
+
+    internal fun similar(a: String, b: String): Boolean {
+        val x = a.replace(" ", ""); val y = b.replace(" ", ""); val n = maxOf(x.length, y.length)
+        if (n < 3 || kotlin.math.abs(x.length - y.length) > 2 + n / 10) return false
+        return x == y || n >= 5 && TextMetrics.levenshtein(x.toList(), y.toList()) <= n / 8 + (if (n < 8) 1 else 0)
+    }
+
+    private fun lines(p: SourcePage): List<Line> {
+        if (p.edited || p.words.isEmpty()) {
+            var b = 0
+            return p.text.trim().lines().mapNotNull { l -> if (l.isBlank()) { b++; null } else Line(l.trim(), b, 0f, 0f, .5f, .5f) }
+        }
+        val out = ArrayList<Line>(); var cur = ArrayList<WordBox>()
+        fun flush() { if (cur.isNotEmpty()) out += toLine(cur); cur = ArrayList() }
+        for (w in p.words) { if (cur.isNotEmpty() && (cur.last().block != w.block || cur.last().line != w.line)) flush(); cur.add(w) }
+        flush()
+        val h = out.map { it.y1 - it.y0 }.sorted(); val med = h[h.size / 2].coerceAtLeast(1e-4f)
+        for (l in out) l.rel = (l.y1 - l.y0) / med
+        return out
+    }
+    private fun toLine(ws: List<WordBox>): Line {
+        // eğik satırda kutu yüksekliği şişmesin: sözcük yüksekliklerinin üst değeri
+        val top = ws.minOf { it.y }; val hh = ws.maxOf { it.h }
+        return Line(ws.joinToString(" ") { it.text }, ws[0].block, ws.minOf { it.x }, ws.maxOf { it.x + it.w }, top, top + hh)
+    }
+
+    // ------------------------------------------------------------------ içindekiler
+    private val entryEnd = Regex("^(.*?)(?:[.\\u2026\\u00B7\\u2022_]{2,}\\s*|\\s+)([0-9]{1,4}|[ivxl]{1,7})[.,]?$")
+    private val leader = Regex("[.\\u2026\\u00B7\\u2022_\\-\\u2013\\u2014,:;'\u2019~*]+")
+    private fun isLeader(t: String) = leader.matches(t) || t.length >= 5 && t.count { it in "eco.…·-_s," } >= t.length * 0.85 && t.toSet().size <= 3
+
+    /** Sayfayı görsel satırlara dizer: başlık solda, sayfa numarası sağda ayrı sütun/blok okunmuş olsa da aynı satıra gelir. */
+    internal fun visualRows(p: SourcePage): List<Pair<Float, String>> {
+        if (p.edited || p.words.isEmpty()) return p.text.lines().filter { it.isNotBlank() }.map { l -> (l.length - l.trimStart().length) / 60f to l.trim() }
+        val units = p.words.groupBy { it.block to it.line }.values.map { it.sortedBy { w -> w.x } }
+        val pw = p.widthPx.toFloat(); val ph = p.heightPx.toFloat()
+        // sayfa eğimi: uzun satırların ilk ve son sözcüğünden
+        val slopes = units.filter { it.size >= 3 && (it.last().x - it.first().x) > .3f }
+            .map { ((it.last().y + it.last().h / 2) - (it.first().y + it.first().h / 2)) * ph / ((it.last().x - it.first().x) * pw) }.sorted()
+        val slope = if (slopes.size < 2) 0f else slopes[slopes.size / 2]
+        val items = units.map { u ->
+            val cy = u.map { (it.y + it.h / 2) * ph - slope * (it.x + it.w / 2) * pw }.average().toFloat(); val h = u.map { it.h }.sorted()[u.size / 2] * ph
+            OrderItem(u.first().x * pw, cy - h / 2, u.maxOf { it.x + it.w } * pw, cy + h / 2, u)
+        }
+        return ReadingOrder.rows(items).map { r ->
+            @Suppress("UNCHECKED_CAST") val ws = r.sortedBy { it.x0 }.flatMap { it.payload as List<WordBox> }
+            // noktalı kılavuz çizgisi "ALLA ELLEN" gibi okunabilir: uçtakiler dışında çok düşük güvenli parçaları at
+            val keep = ws.filterIndexed { i, w -> i == 0 || i == ws.lastIndex || w.conf >= .3f }
+            ws.first().x to keep.joinToString(" ") { it.text }
+        }
+    }
+
+    private class Toc(val heading: String?, val entries: List<Block.TocEntry>, val ratio: Float)
+
+    private fun parseToc(p: SourcePage, page: Int): Toc {
+        val rows = visualRows(p).map { (x, t) -> x to t.replace(Regex("(?<= )[.\u2026\u00B7\u2022_,]+(?=[0-9]{1,4}$)"), "").split(' ').filterNot { isLeader(it) }.joinToString(" ") }.filter { it.second.any(Char::isLetterOrDigit) }
+            .filterNot { (_, t) -> t.matches(Regex("[0-9ivxl]{1,4}")) } // sayfanın kendi numarası
+        var heading: String? = null; val entries = ArrayList<Block.TocEntry>(); var pending: Pair<Float, String>? = null; var numbered = 0
+        val left = rows.minOfOrNull { it.first } ?: 0f
+        fun add(x: Float, t: String, n: String) { entries += Block.TocEntry(t.trim().trimEnd('.', '…', '·', ' ', ','), n, if (x - left > .02f) 2 else 1, page) }
+        fun drop() { pending?.let { add(it.first, it.second, "") }; pending = null }
+        for ((i, r) in rows.withIndex()) {
+            val (x, t) = r; val f = fold(t)
+            if (i <= 1 && heading == null && isTocTitle(f)) { heading = t; continue }
+            val m = entryEnd.find(t)
+            if (m != null && m.groupValues[1].any(Char::isLetter)) {
+                numbered++
+                val pr = pending; pending = null
+                add(pr?.first ?: x, if (pr != null) Dehyphenate.apply(pr.second + "\n" + m.groupValues[1]).replace('\n', ' ') else m.groupValues[1], m.groupValues[2])
+            } else { drop(); if (chapter.matches(f) || t.length < 45) add(x, t, "") else pending = x to t }
+        }
+        drop()
+        return Toc(heading, entries, if (rows.isEmpty()) 0f else numbered.toFloat() / rows.size)
+    }
+    private fun isTocTitle(f: String) = similar(f, "icindekiler") || f == "icerik" || f == "contents"
+
+    // ------------------------------------------------------------------ sınıflandırma
+    private val named = mapOf("onsoz" to "preface", "on soz" to "preface", "sunus" to "foreword", "takdim" to "foreword", "tesekkur" to "acknowledgments", "giris" to "introduction",
+        "baslarken" to "introduction", "kisaltmalar" to "chapter", "kaynakca" to "bibliography", "kaynaklar" to "bibliography", "bibliyografya" to "bibliography", "dizin" to "index",
+        "indeks" to "index", "sonuc" to "conclusion", "sonsoz" to "afterword", "ekler" to "appendix", "notlar" to "endnotes", "kronoloji" to "appendix", "sozluk" to "glossary")
+    private val chapter = Regex("^(?:(?:birinci|ikinci|ucuncu|dorduncu|besinci|altinci|yedinci|sekizinci|dokuzuncu|on(?: \\w+)?|onuncu|son|[0-9]{1,2}|[ivxl]{1,6}) (?:bolum|kisim|kitap)|(?:bolum|kisim) (?:[0-9]{1,2}|[ivxl]{1,6}))(?: .*)?$")
+
+    private fun namedType(f: String): String? {
+        if (f.split(' ').size > 5) return null
+        named.entries.firstOrNull { (k, _) -> similar(f, k) }?.let { return it.value }
+        val bare = f.replace(Regex("^[0-9ivxl]{1,4} "), "")
+        return named.entries.firstOrNull { (k, _) -> similar(bare, k) || bare.startsWith("$k ve ") || bare.endsWith(" ${k}u") && k == "onsoz" || bare.endsWith(" $k") && k == "onsoz" }?.value
+    }
+
+    private val colophonSigns = listOf("isbn", "sertifika", "yayin no", "baski", "basim", "yayin yonetmeni", "editor", "kapak tasarim", "matbaa", "tum haklari", "yayin haklari", "telif", "copyright",
+        "www", "faks", "e posta", "redaksiyon", "duzelti", "dizgi", "cilt", "ozgun adi", "ceviren", "yayinlari", "yayinevi", "grafik uygulama", "sayfa duzeni", "genel yayin")
+    private val labels = mapOf("onsoz" to "Önsöz", "sunus" to "Sunuş", "takdim" to "Takdim", "tesekkur" to "Teşekkür", "giris" to "Giriş", "baslarken" to "Başlarken", "kisaltmalar" to "Kısaltmalar",
+        "kaynakca" to "Kaynakça", "kaynaklar" to "Kaynaklar", "bibliyografya" to "Bibliyografya", "dizin" to "Dizin", "indeks" to "İndeks", "sonuc" to "Sonuç", "sonsoz" to "Sonsöz", "ekler" to "Ekler", "notlar" to "Notlar", "kronoloji" to "Kronoloji", "sozluk" to "Sözlük")
+    /** Tek sözcüklük bilinen başlıklar düzgün yazımıyla verilir ("ÖnsÖz" → "Önsöz"). */
+    private fun label(raw: String): String { val f = fold(raw); return labels.entries.firstOrNull { similar(f, it.key) }?.value ?: raw.trim() }
+
+    private fun colophonScore(t: String): Int { val f = " " + fold(t) + " "; return colophonSigns.count { " $it" in f } + (if ('©' in t) 2 else 0) + (if (Isbn.normalize(t) != null) 2 else 0) }
+
+    // ------------------------------------------------------------------ derleme
+    fun compile(meta: BookMeta, pages: List<SourcePage>): CompiledBook {
+        val raw = pages.map { lines(it) }
+        val kinds = arrayOfNulls<SectionKind>(pages.size); val tocs = arrayOfNulls<Toc>(pages.size)
+        val frontEnd = maxOf(16, pages.size / 8)
+        var bodySeen = false
+        for (i in pages.indices) {
+            val ls = raw[i]; val words = ls.sumOf { it.text.split(' ').size }
+            if (words == 0 || ls.none { l -> l.text.any(Char::isLetter) }) continue
+            val f0 = fold(ls[0].text)
+            val heads = ls.take(2).any { namedType(fold(it.text)) != null || chapter.matches(fold(it.text)) }
+            val toc = if (i < frontEnd || i >= pages.size - 6) parseToc(pages[i], i + 1) else null
+            kinds[i] = when {
+                toc != null && (toc.heading != null && toc.entries.isNotEmpty() || isTocTitle(f0)) -> SectionKind.TOC
+                toc != null && i > 0 && kinds[i - 1] == SectionKind.TOC && toc.ratio >= .4f && toc.entries.size >= 2 -> SectionKind.TOC
+                toc != null && !bodySeen && toc.ratio >= .65f && toc.entries.size >= 6 -> SectionKind.TOC
+                (i < frontEnd || i >= pages.size - 3) && !heads && colophonScore(pages[i].text) >= 4 -> SectionKind.COLOPHON
+                i < 8 && !bodySeen && !heads && words <= 45 && kinds.none { it == SectionKind.TOC } && ls.none { l -> // cümle akışı varsa iç kapak değil, kısa bir metin sayfasıdır
+                    val w = l.text.split(' ').size; w > 1 && l.text.first().isLowerCase() || w > 2 && l.text.last() in ".,;-" } -> SectionKind.TITLE
+                else -> SectionKind.BODY.also { bodySeen = true }
+            }
+            if (kinds[i] == SectionKind.TOC) tocs[i] = toc
+        }
+        val entries = tocs.filterNotNull().flatMap { it.entries }
+        val titles = entries.map { fold(it.title) }.filter { it.length >= 3 }.toSet()
+
+        val sections = ArrayList<Section>()
+        val body = stripHeaders(raw, kinds, titles)
+        val used = HashSet<String>()
+        // kısa satırlı sayfalarda (liste, kısaltmalar) satır sonunu tanımak için kitabın olağan satır genişliği
+        val bookWidth = body.indices.filter { kinds[it] == SectionKind.BODY && body[it].size >= 5 }.map { i -> body[i].maxOf { it.x1 } - body[i].minOf { it.x0 } }.sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] }
+        val note = ArrayList<Block.Note>()
+        fun sec(kind: SectionKind, title: String, type: String = kind.epubType) = Section(kind, title, epubType = type).also { sections += it }
+        fun flushNotes() { if (note.isNotEmpty()) { sections.last().blocks += note.toList(); note.clear() } }
+
+        for (i in pages.indices) {
+            val n = i + 1
+            when (kinds[i]) {
+                null -> continue
+                SectionKind.TITLE -> {
+                    val t = fold(pages[i].text)
+                    // yarım kapak (yalnızca kitap adı), ardından gelen iç kapakta zaten varsa yinelenmez
+                    val next = (i + 1..minOf(i + 3, pages.lastIndex)).firstOrNull { kinds[it] == SectionKind.TITLE }
+                    if (next != null && t.length >= 4 && fold(pages[next].text).contains(t)) continue
+                    val tl = raw[i].filterNot { it.text.matches(Regex("[0-9]{1,4}")) }
+                    sec(SectionKind.TITLE, SectionKind.TITLE.label).blocks += Block.Lines(tl.map { it.text }, n, bigLines(tl))
+                }
+                SectionKind.COLOPHON -> {
+                    val s = sections.lastOrNull()?.takeIf { it.kind == SectionKind.COLOPHON } ?: sec(SectionKind.COLOPHON, SectionKind.COLOPHON.label)
+                    raw[i].groupBy { it.block }.values.forEachIndexed { k, g -> s.blocks += Block.Lines(Dehyphenate.apply(g.joinToString("\n") { it.text }).lines(), if (k == 0) n else 0) }
+                }
+                SectionKind.TOC -> {
+                    val s = sections.lastOrNull()?.takeIf { it.kind == SectionKind.TOC } ?: sec(SectionKind.TOC, SectionKind.TOC.label).also { it.blocks += Block.Heading("İçindekiler", 1, n) }
+                    s.blocks += tocs[i]!!.entries
+                }
+                SectionKind.BODY -> {
+                    val ls = body[i]
+                    var k = headingAt(ls, titles, used, pages[i].edited)
+                    if (k != null) {
+                        flushNotes()
+                        used += fold(k.first); sec(SectionKind.BODY, k.first, k.third).blocks += Block.Heading(k.first, 1, n)
+                    } else { if (sections.lastOrNull()?.kind != SectionKind.BODY) sec(SectionKind.BODY, "Metin"); k = Triple("", 0, "") }
+                    addBody(sections.last(), ls.drop(k.second), if (k.second > 0) 0 else n, titles, used, note, bookWidth) { flushNotes() }
+                }
+            }
+        }
+        if (sections.isNotEmpty()) flushNotes()
+        // ilk gövde bölümünün başlığı yoksa kitabın adını taşısın
+        sections.filter { it.kind == SectionKind.BODY && it.title == "Metin" }.forEach { it.title = meta.title.ifBlank { "Metin" } }
+        if (sections.none { it.kind == SectionKind.TITLE }) titleFromMeta(meta)?.let { sections.add(0, it) }
+        linkToc(entries, sections, pages.size)
+        // Kitaba ad verilmemişse iç kapaktaki büyük satırlardan alınır
+        val guess = sections.filter { it.kind == SectionKind.TITLE }.flatMap { it.blocks }.filterIsInstance<Block.Lines>().filter { it.big.isNotEmpty() }
+            .maxByOrNull { it.lines.size }?.let { b -> b.big.sorted().joinToString(" ") { b.lines[it] } }
+        val m = if (unnamed(meta.title) && !guess.isNullOrBlank()) meta.copy(title = guess) else meta
+        return CompiledBook(m, sections, pages.size)
+    }
+
+    private fun unnamed(t: String) = t.isBlank() || t == "Adsız kitap" || t == "Yeni kitap"
+
+    /** Taramada iç kapak yoksa Künye'deki bilgilerden üretilir; kitap her zaman iç kapakla başlar. */
+    private fun titleFromMeta(m: BookMeta): Section? {
+        val t = m.title.takeIf { !unnamed(it) } ?: return null
+        val ls = listOf(m.author, t, listOf(m.publisher, m.year).filter { it.isNotBlank() }.joinToString(", ")).filter { it.isNotBlank() }
+        return Section(SectionKind.TITLE, SectionKind.TITLE.label).also { it.blocks += Block.Lines(ls, 0, setOf(ls.indexOf(t))) }
+    }
+
+    /** İç kapakta kitap adı: en büyük puntolu satırlar. */
+    private fun bigLines(ls: List<Line>): Set<Int> {
+        val max = ls.maxOfOrNull { it.y1 - it.y0 } ?: return emptySet(); val min = ls.minOf { it.y1 - it.y0 }
+        if (max < min * 1.3f) return emptySet()
+        return ls.indices.filter { ls[it].y1 - ls[it].y0 >= max * .8f && ls[it].text.any(Char::isLetter) }.toSet()
+    }
+
+    private val outerNumber = Regex("^(?:([0-9]{1,4})\\b\\W*(.*\\p{L}.*)|(.*\\p{L}.*?)\\W*\\b([0-9]{1,4}))$")
+
+    /** Üst başlık ("12 • Önsöz", yinelenen kitap/bölüm adı) ve tek başına sayfa numarası satırlarını gövdeden çıkarır. */
+    private fun stripHeaders(raw: List<List<Line>>, kinds: Array<SectionKind?>, titles: Set<String>): List<List<Line>> {
+        fun bare(t: String) = outerNumber.find(t.trim())?.let { m -> fold(m.groupValues[2].ifEmpty { m.groupValues[3] }) }
+        fun short(l: Line) = l.text.split(' ').size <= 9
+        val firsts = raw.indices.map { i -> if (kinds[i] == SectionKind.BODY) raw[i].firstOrNull()?.takeIf { short(it) }?.let { bare(it.text) ?: fold(it.text) } else null }
+        val count = firsts.filterNotNull().groupingBy { it }.eachCount(); val seen = HashSet<String>()
+        return raw.mapIndexed { i, ls ->
+            if (kinds[i] != SectionKind.BODY || ls.isEmpty()) return@mapIndexed ls
+            var out = ls; val k = firsts[i]
+            if (k != null && k.length >= 3) {
+                val b = bare(ls[0].text); val known = titles.any { similar(it, k) || k.length >= 6 && it.endsWith(" $k") } || namedType(k) != null || k in seen
+                // Gövdeyle aynı blokta süren satır ("1919 Mayıs…") üst başlık değildir
+                val alone = ls.size > 1 && (ls[1].block != ls[0].block || ls[1].y0 - ls[0].y1 > (ls[0].y1 - ls[0].y0) * 1.1f)
+                val margin = alone && ls[0].y1 < .12f
+                if (b != null && (known || margin || count.getValue(k) >= 2) || b == null && k in seen && (count.getValue(k) >= 3 || alone && known)) out = out.drop(1)
+                seen += k
+            }
+            while (out.size > 1 && out.last().text.trim().matches(Regex("[-–— ]*[0-9]{1,4}[-–— ]*")) && out.last().block != out[out.size - 2].block) out = out.dropLast(1)
+            out
+        }
+    }
+
+    /** Sayfa başındaki bölüm başlığı: (başlık, kaç satır kapladığı, epub türü) ya da null. */
+    private fun headingAt(ls: List<Line>, titles: Set<String>, used: Set<String>, edited: Boolean): Triple<String, Int, String>? {
+        if (ls.isEmpty()) return null
+        val f = fold(ls[0].text)
+        fun shortHead(l: Line) = l.text.split(' ').size <= 12 && l.text.last() !in ".,;:-"
+        if (chapter.matches(f) && ls[0].text.split(' ').size <= 14) {
+            // "BİRİNCİ BÖLÜM" + altındaki bölüm adı (bir iki satır)
+            var n = 1; val sub = ArrayList<String>()
+            while (n < ls.size && n <= 3 && shortHead(ls[n]) && ls[n].block != ls.getOrNull(n + 1)?.block.let { b -> if (n + 1 < ls.size && ls[n + 1].text.split(' ').size > 12) b else -99 } &&
+                (edited || ls[n].rel >= 1.1f || titles.any { t -> similar(t, fold(ls[n].text)) || t.endsWith(fold(ls[n].text)) } || ls[n].block != ls[0].block && blockSize(ls, n) <= 2)) { sub += ls[n].text; n++ }
+            return Triple(listOf(ls[0].text, sub.joinToString(" ")).filter { it.isNotBlank() }.joinToString(": "), n, "chapter")
+        }
+        val single = ls.size == 1 || ls[1].block != ls[0].block || ls[0].rel >= 1.25f || (ls[0].x1 - ls[0].x0) < .5f * (ls.maxOf { it.x1 } - ls.minOf { it.x0 })
+        namedType(f)?.let { if (single) return Triple(label(ls[0].text), 1, it) }
+        // içindekilerde adı geçen başlık; iki üç satıra bölünmüş olabilir
+        for (n in minOf(3, ls.size) downTo 1) {
+            val t = fold(ls.take(n).joinToString(" ") { it.text })
+            if (t !in used && titles.any { similar(it, t) }) return Triple(ls.take(n).joinToString(" ") { it.text }, n, "chapter")
+        }
+        // içindekiler yoksa: sayfanın en üstünde gövdeden belirgin büyük kısa satır
+        if (!edited && titles.isEmpty() && ls.size > 4 && ls[0].rel >= 1.45f && shortHead(ls[0]) && ls[0].text.count(Char::isLetter) >= 3) {
+            val n = if (ls[1].rel >= 1.45f && shortHead(ls[1])) 2 else 1
+            return Triple(ls.take(n).joinToString(" ") { it.text }, n, "chapter")
+        }
+        return null
+    }
+    private fun blockSize(ls: List<Line>, i: Int) = ls.count { it.block == ls[i].block }
+
+    private val noteStart = Regex("^(?:[0-9]{1,3}[.)]?|[*\\u2020]|[\\u00B9\\u00B2\\u00B3\\u2070-\\u2079]+)\\s*\\p{Lu}.*", RegexOption.DOT_MATCHES_ALL)
+    private const val ENDS = ".!?…:»”\")"
+
+    private fun addBody(s: Section, ls: List<Line>, firstPage: Int, titles: Set<String>, used: MutableSet<String>, notes: MutableList<Block.Note>, bookWidth: Float, flushNotes: () -> Unit) {
+        val groups = ArrayList<MutableList<Line>>()
+        val left = ls.minOfOrNull { it.x0 } ?: 0f; val right = ls.maxOfOrNull { it.x1 } ?: 0f; val width = maxOf(right - left, bookWidth)
+        /** Motor aynı bloğa koysa da yeni paragraf: önceki satır kısa bitmiş (liste, paragraf sonu) ya da bu satır içeriden başlıyor. */
+        fun breaks(p: Line, l: Line): Boolean {
+            if (width < .3f) return false
+            val c = l.text.first { !it.isWhitespace() }; val fresh = c.isUpperCase() || c.isDigit() || c in "“\"«—–-•*"
+            val shortEnd = p.x1 < left + .9f * width; val indent = l.x0 - left
+            return fresh && (shortEnd || indent in .022f..(.15f) && p.text.last() in ENDS && l.x0 - p.x0 > .015f)
+        }
+        for (l in ls) if (groups.isNotEmpty() && groups.last().last().let { it.block == l.block && !breaks(it, l) }) groups.last().add(l) else groups.add(mutableListOf(l))
+        var page = firstPage
+        if (groups.isEmpty()) { if (page > 0) s.blocks += Block.Para(mutableListOf(Block.Piece(page, ""))); return }
+        // dipnotlar: sayfa sonundaki, numarayla başlayan ve daha küçük puntolu bloklar
+        val medH = ls.map { it.y1 - it.y0 }.sorted().let { it[it.size / 2] }
+        var end = groups.size
+        while (end > 1) { val g = groups[end - 1]; val h = g.map { it.y1 - it.y0 }.sorted()[g.size / 2]
+            if (g[0].y0 > .55f && noteStart.matches(g[0].text) && h <= medH * .92f) end-- else break }
+        for ((gi, g) in groups.subList(0, end).withIndex()) {
+            val f = fold(g.joinToString(" ") { it.text })
+            if (g.size <= 2 && f.length >= 3 && f !in used && titles.any { similar(it, f) }) {
+                flushNotes(); used += f; s.blocks += Block.Heading(g.joinToString(" ") { it.text }, 2, page); page = 0; continue
+            }
+            val txt = Dehyphenate.apply(g.joinToString("\n") { it.text }).replace(Regex("\\s*\n\\s*"), " ").trim()
+            val prev = s.blocks.lastOrNull() as? Block.Para; val pt = prev?.pieces?.lastOrNull()?.text.orEmpty()
+            val joined = if (pt.isEmpty()) null else Dehyphenate.joinAcrossPages(listOf(pt, txt)).takeIf { it[0] != pt }
+            when {
+                // sözcük sayfa/paragraf sınırında bölünmüş
+                joined != null && prev != null -> {
+                    prev.pieces[prev.pieces.lastIndex] = Block.Piece(prev.pieces.last().page, joined[0])
+                    if (joined[1].isNotEmpty() || page > 0) prev.pieces += Block.Piece(page, joined[1])
+                }
+                pt.isNotEmpty() && prev != null && pt.last() !in ENDS && txt.first().isLowerCase() -> prev.pieces += Block.Piece(page, txt)
+                else -> { if (gi == 0 || prev == null) flushNotes(); s.blocks += Block.Para(mutableListOf(Block.Piece(page, txt))) }
+            }
+            page = 0
+        }
+        // önceki sayfanın dipnotları paragraf tamamlandıktan sonra girer
+        if (notes.isNotEmpty()) { val at = s.blocks.indexOfLast { it is Block.Para && it.pieces.any { p -> p.page > 0 } }; if (at >= 0) { s.blocks.addAll(at + 1, notes); notes.clear() } }
+        for (g in groups.subList(end, groups.size)) notes += Block.Note(Dehyphenate.apply(g.joinToString("\n") { it.text }).replace('\n', ' '))
+    }
+
+    /** İçindekiler satırlarını bölümlere bağlar; adı bulunamayanlar basılı sayfa numarası kaymasından hesaplanır. */
+    private fun linkToc(entries: List<Block.TocEntry>, sections: List<Section>, pages: Int) {
+        val heads = ArrayList<Pair<String, Int>>()
+        for (s in sections) { var pg = 0
+            for (b in s.blocks) { when (b) { is Block.Heading -> { if (b.page > 0) pg = b.page; if (s.kind == SectionKind.BODY) heads += fold(b.text) to pg }
+                is Block.Para -> b.pieces.forEach { if (it.page > 0) pg = it.page }; else -> Unit } } }
+        for (e in entries) { val t = fold(e.title); e.target = heads.firstOrNull { (h, _) -> similar(h, t) || t.length >= 6 && (h.endsWith(" $t") || t.endsWith(" $h") && h.length >= 6) }?.second ?: 0 }
+        val shifts = entries.mapNotNull { e -> e.printed.toIntOrNull()?.takeIf { e.target > 0 }?.let { e.target - it } }.sorted()
+        if (shifts.isEmpty()) return
+        val shift = shifts[shifts.size / 2]
+        for (e in entries) if (e.target == 0) e.printed.toIntOrNull()?.let { val t = it + shift; if (t in 1..pages) e.target = t }
+    }
+}

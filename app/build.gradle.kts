@@ -82,8 +82,8 @@ android {
         applicationId = "tr.kitapocr.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.3.5"
+        versionCode = 10
+        versionName = "1.4.0"
         ndk { abiFilters += listOf("arm64-v8a") } // Galaxy S21 FE (Snapdragon 888 / Exynos 2100) 64 bit ARM
         externalNativeBuild {
             cmake {
@@ -119,11 +119,21 @@ android {
     androidResources { noCompress += listOf("onnx", "traineddata") }
     sourceSets["main"].assets.srcDir(modelsOut)
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
     lint { checkReleaseBuilds = false; abortOnError = false }
 }
 
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { dependsOn(fetchModels) }
 tasks.matching { it.name.startsWith("configureCMake") || it.name.startsWith("buildCMake") }.configureEach { dependsOn(fetchNativeSources) }
+
+val robolectricRuntime: Configuration by configurations.creating { isTransitive = false }
+val robolectricJars by tasks.registering(Copy::class) { from(robolectricRuntime); into(layout.buildDirectory.dir("robolectric")) }
+tasks.withType<Test>().configureEach {
+    dependsOn(robolectricJars)
+    maxHeapSize = "2g"
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.absolutePath)
+}
 
 dependencies {
     implementation(project(":core"))
@@ -148,4 +158,10 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
+    testImplementation(kotlin("test"))
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    // Robolectric'in Android çalışma zamanı da Gradle deposundan gelir; test sırasında ağ gerekmez
+    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
 }

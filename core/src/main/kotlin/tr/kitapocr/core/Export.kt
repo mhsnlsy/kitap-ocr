@@ -35,13 +35,22 @@ class ExportPage(
 
 internal fun xmlEscape(s: String): String {
     val sb = StringBuilder(s.length + 8)
-    for (c in s) when (c) {
-        '&' -> sb.append("&amp;"); '<' -> sb.append("&lt;"); '>' -> sb.append("&gt;")
-        '"' -> sb.append("&quot;")
-        else -> if (c.code >= 32 || c == '\n' || c == '\t') sb.append(c)
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        when {
+            c == '&' -> sb.append("&amp;"); c == '<' -> sb.append("&lt;"); c == '>' -> sb.append("&gt;"); c == '"' -> sb.append("&quot;")
+            c.isHighSurrogate() && i + 1 < s.length && s[i + 1].isLowSurrogate() -> { sb.append(c).append(s[i + 1]); i++ }
+            c.isSurrogate() || c == '\uFFFE' || c == '\uFFFF' -> Unit // XML'de geçersiz
+            c.code >= 32 || c == '\n' || c == '\t' -> sb.append(c)
+        }
+        i++
     }
     return sb.toString()
 }
+
+/** dc:date yalnızca geçerli bir yıl ya da tarihse yazılır (EPUBCheck uyarısını önler). */
+internal fun validDate(y: String): String? = Regex("^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$").find(y.trim())?.value
 
 internal fun ZipOutputStream.putStored(name: String, data: ByteArray) {
     val e = ZipEntry(name)

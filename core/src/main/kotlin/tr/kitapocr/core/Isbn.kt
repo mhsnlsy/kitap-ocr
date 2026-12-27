@@ -10,14 +10,15 @@ import com.google.zxing.common.HybridBinarizer
 
 /** ISBN doğrulama ve barkod okuma (çevrimdışı, ZXing çekirdeği). */
 object Isbn {
-    /** Girdideki rakam/X dışını atar; geçerli ISBN-13 (978/979) ya da ISBN-10 ise normalize eder, değilse null. */
+    /** Metindeki ilk geçerli ISBN-13 (978/979) ya da ISBN-10'u bulur ve 13 haneye çevirir; "ISBN-13: 978-…" gibi etiketler sorun olmaz. */
     fun normalize(raw: String): String? {
-        val s = raw.uppercase().filter { it.isDigit() || it == 'X' }
-        return when {
-            s.length == 13 && s.all { it.isDigit() } && (s.startsWith("978") || s.startsWith("979")) && ean13Ok(s) -> s
-            s.length == 10 && isbn10Ok(s) -> to13(s)
-            else -> null
+        val s = raw.uppercase(java.util.Locale.ROOT).replace(Regex("[\\u2010-\\u2015]"), "-").replace(Regex("ISBN[- ]?1[03]\\b"), " ")
+        for (m in Regex("[0-9X](?:[- ]?[0-9X])*").findAll(s)) {
+            val c = m.value.filter { it in '0'..'9' || it == 'X' }
+            for (i in 0..c.length - 13) c.substring(i, i + 13).let { w -> if ('X' !in w && (w.startsWith("978") || w.startsWith("979")) && ean13Ok(w)) return w }
+            if (c.length == 10 && isbn10Ok(c)) return to13(c)
         }
+        return null
     }
 
     private fun ean13Ok(s: String): Boolean {

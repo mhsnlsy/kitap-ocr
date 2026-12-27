@@ -11,6 +11,7 @@
 | AndroidX Compose, Room, WorkManager, Navigation, ExifInterface | bkz. `app/build.gradle.kts` | Apache-2.0 | https://developer.android.com/jetpack |
 | Kotlin, kotlinx.coroutines, kotlinx.serialization | 2.0.21 | Apache-2.0 | https://kotlinlang.org |
 | Android NDK / libc++ (statik) | r27 | Apache-2.0 (LLVM exception) | https://developer.android.com/ndk |
+| tr_words.txt.gz (Türkçe sözcük listesi; tessdata_best/tur.traineddata içinden çıkarıldı) | — | Apache-2.0 | https://github.com/tesseract-ocr/tessdata_best |
 
 Apache-2.0 tam metni: https://www.apache.org/licenses/LICENSE-2.0 — MIT: https://opensource.org/license/mit — BSD-2-Clause: https://opensource.org/license/bsd-2-clause
 

@@ -8,7 +8,6 @@ import android.media.ToneGenerator
 import android.os.SystemClock
 import android.util.Size
 import android.view.Surface
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.AspectRatio
@@ -42,7 +41,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.clipToBounds
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -81,6 +83,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import tr.kitapocr.AppContainer
 import tr.kitapocr.core.FrameDiff
+import tr.kitapocr.core.PageTurnDetector
+import tr.kitapocr.data.CacheGuard
 import tr.kitapocr.core.Isbn
 import tr.kitapocr.ocr.BitmapIo
 import tr.kitapocr.ocr.Lookup
@@ -96,9 +100,6 @@ private suspend fun awaitProvider(ctx: Context): ProcessCameraProvider = suspend
     f.addListener({ try { cont.resume(f.get()) } catch (e: Exception) { cont.resumeWithException(e) } }, ContextCompat.getMainExecutor(ctx))
 }
 
-/** Canlı ekranda turuncu işaret eşiği; motor güveni doğruluk değildir, doğru okunan kelimeler de 0.6–0.85 alabilir. */
-private const val LIVE_LOW = 0.6f
-
 private val ROTATIONS = intArrayOf(Surface.ROTATION_0, Surface.ROTATION_90, Surface.ROTATION_180, Surface.ROTATION_270)
 
 /**
@@ -110,8 +111,7 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val book by c.repo.book(bookId).collectAsState(null)
-    val pages by c.repo.pages(bookId).collectAsState(emptyList())
+    val book by remember(bookId) { c.repo.book(bookId) }.collectAsState(null)
 
     var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
@@ -136,13 +136,19 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
     var liveProgress by remember { mutableStateOf(0f) }
     var liveNeedsRetry by remember { mutableStateOf(false) }
     var liveLowCount by remember { mutableIntStateOf(0) }
-    var livePid by remember { mutableStateOf<Long?>(null) }
-    val liveAction = remember { Channel<Int>(Channel.CONFLATED) } // 1 = devam, 2 = tekrar tara
+    var liveDup by remember { mutableStateOf(false) }
+    var options by remember { mutableStateOf(false) }
+    val stats by remember(bookId) { c.repo.stats }.collectAsState(emptyList())
+    val stat = stats.firstOrNull { it.bookId == bookId }
+    val liveAction = remember { Channel<Int>(Channel.CONFLATED) } // 1 = devam, 2 = tekrar tara, 3 = tekrar değil, dahil et
     val curThumb = remember { arrayOfNulls<FloatArray>(1) }
-    val stableCount = remember { intArrayOf(0) }
+    val detector = remember { PageTurnDetector() }
+    val ready = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val forceShot = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val low = c.prefs.lowConf
     val wantThumb = rememberUpdatedState(running && live)
 
-    val previewView = remember { PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; keepScreenOn = true } }
+    val previewView = remember { PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FIT_CENTER; keepScreenOn = true } }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     val analysisExec = remember { Executors.newSingleThreadExecutor() }
@@ -202,9 +208,8 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                         val y = ByteArray(w * h)
                         for (r in 0 until h) { buf.position(r * rs); buf.get(y, r * w, w) }
                         val t = FrameDiff.thumbLuma(y, w, h)
-                        val prev = curThumb[0]
-                        if (prev != null && FrameDiff.meanAbsDiff(prev, t) < 2.5f) stableCount[0]++ else stableCount[0] = 0
                         curThumb[0] = t
+                        ready.set(detector.feed(t))
                     }
                     if (wantBarcode.value && now - lastTry >= 700) {
                         lastTry = now
@@ -226,189 +231,191 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
 
     LaunchedEffect(torch, camera) { runCatching { camera?.cameraControl?.enableTorch(torch) } }
 
+    /** Fotoğrafı önbellekteki geçici dosyaya çeker (galeriye düşmez). Dönen dosyayı [CacheGuard.done] ile bırakmak çağıranın işidir. */
+    suspend fun capture(): File? {
+        val ic = imageCapture ?: return null
+        val f = CacheGuard.scanFile(ctx)
+        val ok = try {
+            suspendCancellableCoroutine<Boolean> { cont ->
+                ic.takePicture(ImageCapture.OutputFileOptions.Builder(f).build(), ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(output: ImageCapture.OutputFileResults) { if (cont.isActive) cont.resume(true) else CacheGuard.done(ctx, f) }
+                    override fun onError(exception: ImageCaptureException) { status = "Çekim hatası: ${exception.message}"; if (cont.isActive) cont.resume(false) }
+                })
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { CacheGuard.done(ctx, f); throw e }
+        if (!ok) { CacheGuard.done(ctx, f); return null }
+        return f
+    }
+
     suspend fun shoot(asCover: Boolean): Boolean {
-        val ic = imageCapture ?: return false
-        val f = File(File(ctx.cacheDir, "scan").apply { mkdirs() }, "s_" + System.nanoTime() + ".jpg")
-        val ok = suspendCancellableCoroutine<Boolean> { cont ->
-            ic.takePicture(ImageCapture.OutputFileOptions.Builder(f).build(), ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) { cont.resume(true) }
-                override fun onError(exception: ImageCaptureException) { status = "Çekim hatası: ${exception.message}"; cont.resume(false) }
-            })
-        }
-        if (!ok) { f.delete(); return false }
+        val f = capture() ?: return false
         beep()
-        val dup = withContext(Dispatchers.IO) {
-            try {
+        var failed = false
+        val dup = try {
+            withContext(Dispatchers.IO) {
                 var isDup = false
-                if (!asCover) {
-                    val bmp = runCatching { BitmapIo.decodeSampled(f.path, 160) }.getOrNull()
+                if (!asCover && skipDup) {
+                    val bmp = runCatching { BitmapIo.decodeSampled(f.path, 320) }.getOrNull()
                     if (bmp != null) {
                         val px = IntArray(bmp.width * bmp.height); bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
                         val th = FrameDiff.thumb(px, bmp.width, bmp.height); bmp.recycle()
                         val prev = lastThumb[0]
-                        if (skipDup && prev != null && FrameDiff.ncc(prev, th) >= FrameDiff.SAME_PAGE) isDup = true else lastThumb[0] = th
+                        // Emin olunmayan tekrar atılmaz; OCR sonrası metinden işaretlenir ve kullanıcı geri alabilir
+                        if (prev != null && FrameDiff.ncc(prev, th) >= FrameDiff.SAME_SHOT) isDup = true else lastThumb[0] = th
                     }
                 }
-                if (!isDup) {
-                    if (asCover) c.repo.importCover(bookId, android.net.Uri.fromFile(f)) else c.repo.importImage(bookId, android.net.Uri.fromFile(f))
-                }
+                if (!isDup) failed = (if (asCover) c.repo.importCover(bookId, android.net.Uri.fromFile(f)) else c.repo.importImage(bookId, android.net.Uri.fromFile(f))) == null
                 isDup
-            } finally { f.delete() }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true; false } finally { CacheGuard.done(ctx, f) }
+        withContext(Dispatchers.IO) { CacheGuard.trim(ctx) }
+        when {
+            failed -> { status = "Fotoğraf kaydedilemedi (depolama dolu olabilir)."; return false }
+            dup -> { skipped++; status = "Aynı sayfa, atlandı." }
+            asCover -> status = "Kapak eklendi."
+            else -> { shots++; status = "Sayfa $shots çekildi — sayfayı çevirin." }
         }
-        tr.kitapocr.data.CacheGuard.trim(ctx)
-        if (!dup && autoOcr) c.startOcr(bookId)
-        if (dup) { skipped++; status = "Aynı sayfa, atlandı." } else if (!asCover) { shots++; status = "Sayfa $shots çekildi — sayfayı çevirin." } else status = "Kapak eklendi."
+        if (!dup && autoOcr && !live) c.startOcr(bookId)
         return true
     }
 
     LaunchedEffect(running, live) {
-        if (!running || !live) { if (!live) { liveBmp = null }; return@LaunchedEffect }
+        if (!running || !live) return@LaunchedEffect
         c.stopOcr(bookId) // canlı modda motor yalnız bu ekrana ayrılır
-        var ref: FloatArray? = null
-        stableCount[0] = 0; curThumb[0] = null
-        while (isActive) {
-            status = if (ref == null) "Sayfayı kameraya hizalayıp sabit tutun — otomatik taranacak." else "Sayfayı çevirin; sabitlenince taranacak."
-            // sayfa değişip kamera sabitlenene kadar bekle
+        var retake: Long? = null // "Tekrar tara": eski sonuç, yenisi gelene kadar silinmez
+        fun arm(ref: FloatArray?) { detector.reset(ref); ready.set(false); forceShot.set(false) }
+        arm(null)
+        var first = true
+        try {
             while (isActive) {
-                delay(150)
-                val t = curThumb[0] ?: continue
-                val r = ref
-                if (r != null && FrameDiff.ncc(r, t) >= FrameDiff.SAME_PAGE) continue   // hâlâ aynı sayfa
-                if (stableCount[0] >= 4 && FrameDiff.contrast(t) > 12f) break
-            }
-            if (!isActive) break
-            val ic = imageCapture ?: continue
-            val atShot = curThumb[0]
-            status = "Çekiliyor…"
-            val f = File(File(ctx.cacheDir, "scan").apply { mkdirs() }, "s_" + System.nanoTime() + ".jpg")
-            val ok = suspendCancellableCoroutine<Boolean> { cont ->
-                ic.takePicture(ImageCapture.OutputFileOptions.Builder(f).build(), ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageSavedCallback {
-                    override fun onImageSaved(output: ImageCapture.OutputFileResults) { cont.resume(true) }
-                    override fun onError(exception: ImageCaptureException) { status = "Çekim hatası: ${exception.message}"; cont.resume(false) }
-                })
-            }
-            if (!ok) { f.delete(); delay(500); continue }
-            val pid = withContext(Dispatchers.IO) { try { c.repo.importImage(bookId, android.net.Uri.fromFile(f)) } finally { f.delete() } }
-            if (pid == null) { status = "Sayfa eklenemedi."; delay(500); continue }
-            ref = atShot
-            liveWords = emptyList(); liveDone = false; liveProgress = 0f
-            status = "Sayfa yönü denetleniyor…"
-            val result = withContext(Dispatchers.Default) {
-                if (c.prefs.autoOrient) runCatching { c.runner.autoOrient(pid) }
-                val pg = c.repo.getPage(pid)
-                if (pg != null) liveBmp = runCatching { BitmapIo.decodeSampled(pg.imagePath, 1400) }.getOrNull()
+                status = when { retake != null -> "Aynı sayfa yeniden taranacak; sabit tutun."; first -> "Sayfayı kameraya hizalayıp sabit tutun — otomatik taranacak."; else -> "Sayfayı çevirin; sabitlenince taranacak. Algılamazsa \"Şimdi çek\"e basın." }
+                while (isActive && !(imageCapture != null && (ready.get() || forceShot.get()))) delay(100)
+                val atShot = curThumb[0]
+                status = "Çekiliyor…"
+                val f = capture()
+                if (f == null) { delay(700); arm(null); continue }
+                val pid = try { withContext(Dispatchers.IO) { c.repo.importImage(bookId, android.net.Uri.fromFile(f)) } } finally { CacheGuard.done(ctx, f) }
+                if (pid == null) { status = "Fotoğraf kaydedilemedi (depolama dolu olabilir)."; delay(1500); arm(null); continue }
+                retake?.let { c.repo.replacePage(it, pid) }; retake = null; first = false
+                liveWords = emptyList(); liveDone = false; liveProgress = 0f
                 status = "Taranıyor… (her sayfa bir kez)"
-                c.runner.process(pid, c.prefs.engine, { liveProgress = it }, { w -> liveWords = w }, skipOrient = true)
+                val result = c.runner.process(pid, c.prefs.engine, { liveProgress = it }, { w -> liveWords = w },
+                    onReady = { pg -> liveBmp = runCatching { BitmapIo.decodeSampled(pg.imagePath, 1400) }.getOrNull() })
+                withContext(Dispatchers.IO) { CacheGuard.trim(ctx) }
+                val done = result.getOrNull()
+                if (done != null) {
+                    liveWords = parseWords(done.ocrJson)
+                    shots++; liveDup = done.dupOf != null
+                    liveLowCount = liveWords.count { it.conf < low }
+                    liveNeedsRetry = liveLowCount >= 3 || liveWords.size < 5
+                } else { liveWords = emptyList(); liveDup = false; liveLowCount = 0; liveNeedsRetry = true }
+                val tail = done?.ocrText.orEmpty().trimEnd()
+                status = when {
+                    done == null -> "OCR hatası: ${result.exceptionOrNull()?.message}. Tekrar tarayın ya da devam edin; sayfanın fotoğrafı saklandı."
+                    liveDup -> "Bu sayfa daha önce taranmış görünüyor; dışa aktarılmayacak."
+                    liveWords.isEmpty() -> "Bu sayfada yazı bulunamadı."
+                    liveLowCount > 0 -> "${done.wordCount} kelime okundu, $liveLowCount tanesi (turuncu) düşük güvenli."
+                    else -> "${done.wordCount} kelime okundu, düşük güvenli kelime yok."
+                } + if (tail.isNotEmpty() && tail.last() in "-\u2010\u2011\u2013\u00AD") " Son sözcük bölünmüş; sonraki sayfayla birleştirilecek." else ""
+                liveAction.tryReceive()
+                liveDone = true
+                beep(); delay(180); beep()
+                // sonuç, kullanıcı karar verene kadar ekranda kalır
+                val act = liveAction.receive()
+                liveBmp = null; liveWords = emptyList(); liveDone = false
+                when (act) {
+                    2 -> { retake = pid; shots--; delay(900); arm(null) }
+                    3 -> { c.repo.keepPage(pid); arm(atShot) }
+                    else -> arm(atShot)
+                }
             }
-            tr.kitapocr.data.CacheGuard.trim(ctx)
-            val done = result.getOrNull()
-            if (done == null) { status = "OCR hatası: ${result.exceptionOrNull()?.message}"; liveBmp = null; delay(800); continue }
-            // son kelimelerle birlikte yeşil/uyarı renkleri için nihai kutular
-            liveWords = runCatching { tr.kitapocr.ocr.OcrJson.decodeFromString<tr.kitapocr.core.OcrPageResult>(done.ocrJson ?: "").words }.getOrDefault(liveWords)
-            liveDone = true; shots++; livePid = pid
-            liveLowCount = liveWords.count { it.conf < LIVE_LOW }
-            liveNeedsRetry = liveLowCount >= 3 || liveWords.size < 5
-            beep(); delay(180); beep()
-            val tail = (done.ocrText ?: "").trimEnd()
-            val hy = tail.isNotEmpty() && tail.last() in "-\u2010\u2011\u2013\u00AD"
-            val dupNote = c.repo.getPage(pid)?.dupOf != null
-            status = (if (dupNote) "Aynı sayfa görünüyor (tekrar sayıldı, dışa aktarılmaz). " else "Tarama bitti: ${done.wordCount} kelime. ") +
-                (if (liveNeedsRetry) "Turuncu ($liveLowCount) kelime düşük güvenli; çoğu zaman doğrudur, şüphe varsa tekrar tarayın. " else "Tüm kelimeler tam okundu. ") +
-                (if (hy) "Sayfa sonu tire ile bitiyor, sonraki sayfayla birleştirilecek." else "")
-            // sonucu kullanıcı onaylayana kadar ekranda tut
-            liveAction.tryReceive()
-            val act = liveAction.receive()
-            liveBmp = null; liveWords = emptyList(); liveDone = false
-            if (act == 2) {
-                c.repo.getPage(pid)?.let { c.repo.deletePage(it) }
-                ref = null; stableCount[0] = 0; delay(1200)   // aynı sayfayı yeniden çek
-            } else {
-                stableCount[0] = 0
-            }
-        }
+        } finally { liveBmp = null; liveWords = emptyList(); liveDone = false }
     }
 
     LaunchedEffect(running, live) {
         if (!running || live) return@LaunchedEffect
         while (isActive) {
-            for (s in interval downTo 1) { countdown = s; delay(1000) }
-            countdown = 0
-            if (!shoot(false)) delay(500)
+            try { for (s in interval downTo 1) { countdown = s; delay(1000) } } finally { countdown = 0 }
+            busy = true
+            try { if (!shoot(false)) delay(1000) } finally { busy = false }
         }
     }
 
     fun finish() {
         running = false
-        if (pages.isNotEmpty()) c.startOcr(bookId)
+        // motor kilidi sayesinde canlı sayfa bitmeden arka plan işi başlamaz
+        if ((stat?.total ?: 0) > 0) c.startOcr(bookId)
         nav.popBackStack()
     }
+    BackHandler { finish() }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView({ previewView }, Modifier.fillMaxSize())
-        if (!granted) Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Seri tarama için kamera izni gerekiyor.", color = Color.White)
-            Button({ perm.launch(Manifest.permission.CAMERA) }, Modifier.padding(top = 12.dp)) { Text("Kamera izni ver") }
-        }
-        Row(Modifier.statusBarsPadding().padding(8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    fun oneShot(cover: Boolean) { if (!busy) scope.launch { busy = true; try { shoot(cover) } finally { busy = false } } }
+
+    // Önizleme ile düğmeler ayrı alanlarda: sayfanın hiçbir yeri panelin altında kalmaz
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ finish() }) { Text("Bitir") }
             FilledTonalButton({ torch = !torch }) { Text(if (torch) "Işık: açık" else "Işık: kapalı") }
-            FilledTonalButton({ rotIdx = ((rotIdx ?: ROTATIONS.indexOf(previewView.display?.rotation ?: Surface.ROTATION_0).coerceAtLeast(0)) + 1) % 4 }) { Text("Yönü çevir") }
+            FilledTonalButton({ options = !options }) { Text(if (options) "Gizle" else "Seçenekler") }
         }
-        liveBmp?.let { bmp ->
-            val img = remember(bmp) { bmp.asImageBitmap() }
-            Box(Modifier.fillMaxSize().background(Color(0xE6000000))) {
-                Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                val low = LIVE_LOW
-                Canvas(Modifier.fillMaxSize()) {
-                    val k = minOf(size.width / bmp.width, size.height / bmp.height)
-                    val ox = (size.width - bmp.width * k) / 2; val oy = (size.height - bmp.height * k) / 2
-                    for (w in liveWords) {
-                        val col = when {
-                            !liveDone -> Color(0xFFFFC107)
-                            w.conf < low -> Color(0xFFFF7043)
-                            else -> Color(0xFF00E676)
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            AndroidView({ previewView }, Modifier.fillMaxSize())
+            if (!granted) Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Tarama için kamera izni gerekiyor.", color = Color.White)
+                Button({ perm.launch(Manifest.permission.CAMERA) }, Modifier.padding(top = 12.dp)) { Text("Kamera izni ver") }
+            }
+            liveBmp?.let { bmp ->
+                val img = remember(bmp) { bmp.asImageBitmap() }
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    Canvas(Modifier.fillMaxSize()) {
+                        val k = minOf(size.width / bmp.width, size.height / bmp.height)
+                        val ox = (size.width - bmp.width * k) / 2; val oy = (size.height - bmp.height * k) / 2
+                        for (w in liveWords) {
+                            val col = when { !liveDone -> Color(0xFFFFC107); w.conf < low -> Color(0xFFFF7043); else -> Color(0xFF00E676) }
+                            val tl = Offset(ox + w.x * bmp.width * k, oy + w.y * bmp.height * k)
+                            val sz = GSize(w.w * bmp.width * k, w.h * bmp.height * k)
+                            drawRect(col.copy(alpha = 0.28f), tl, sz)
+                            drawRect(col, tl, sz, style = Stroke(1.5f))
                         }
-                        val tl = Offset(ox + w.x * bmp.width * k, oy + w.y * bmp.height * k)
-                        val sz = GSize(w.w * bmp.width * k, w.h * bmp.height * k)
-                        drawRect(col.copy(alpha = 0.28f), tl, sz)
-                        drawRect(col, tl, sz, style = Stroke(1.5f))
                     }
                 }
-                Text(if (liveDone) (if (liveNeedsRetry) "Tarama bitti — turuncu kelimeler düşük güvenli" else "✓ Tüm kelimeler okundu")  else "Taranıyor… ${(liveProgress * 100).toInt()}% · ${liveWords.size} kelime",
-                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp).background(Color(0xCC000000)).padding(horizontal = 12.dp, vertical = 6.dp),
-                    color = if (liveDone) Color(0xFF00E676) else Color(0xFFFFC107), fontWeight = FontWeight.Bold)
             }
+            if (countdown > 0) Text("$countdown", Modifier.align(Alignment.Center), color = Color.White.copy(alpha = 0.85f), fontSize = 120.sp, fontWeight = FontWeight.Bold)
         }
-        if (countdown > 0) Text("$countdown", Modifier.align(Alignment.Center), color = Color.White.copy(alpha = 0.85f), fontSize = 120.sp, fontWeight = FontWeight.Bold)
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().background(Color(0xCC000000)).padding(12.dp)
-            .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(book?.title ?: "", color = Color.White, style = MaterialTheme.typography.titleSmall)
-            Text(status, color = Color.White, style = MaterialTheme.typography.bodyMedium)
-            Text("Bu oturumda: $shots sayfa · atlanan: $skipped · kitapta: ${pages.size} sayfa · OCR tamam: ${pages.count { it.status == "DONE" }}", color = Color(0xFFB0BEC5), style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!live) Text("Aralık:", color = Color.White)
-                if (!live) listOf(3, 4, 5, 6, 8, 10).forEach { s -> FilterChip(interval == s, { interval = s }, label = { Text("$s sn") }) }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(live, { live = it; if (it) autoOcr = false }); Text("  Canlı OCR (sayfa başına bir kez, yeşil olunca çevir)", color = Color.White)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(skipDup, { skipDup = it }); Text("  Aynı sayfayı atla", color = Color.White)
-                Switch(autoOcr, { autoOcr = it }, Modifier.padding(start = 16.dp)); Text("  Arka planda OCR", color = Color.White)
-            }
-            if (liveBmp != null && liveDone) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ liveAction.trySend(2) }, Modifier.weight(1f)) { Text("Tekrar tara") }
-                Button({ liveAction.trySend(1) }, Modifier.weight(1f)) { Text("Devam — sonraki sayfa") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ running = !running; if (running) barcodeMode = false }, Modifier.weight(1f), enabled = granted && imageCapture != null) {
-                    Text(if (running) "Duraklat" else if (live) "Canlı taramayı başlat" else "Seri çekimi başlat")
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (liveBmp != null && !liveDone) LinearProgressIndicator(progress = { liveProgress }, Modifier.fillMaxWidth())
+            Text(status, color = when { !liveDone -> Color.White; liveNeedsRetry || liveDup -> Color(0xFFFF7043); else -> Color(0xFF00E676) }, style = MaterialTheme.typography.bodyMedium)
+            Text("${book?.title.orEmpty()} · bu oturumda $shots · kitapta ${stat?.total ?: 0} · OCR tamam ${stat?.done ?: 0}" + if (skipped > 0) " · atlanan $skipped" else "",
+                color = Color(0xFFB0BEC5), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            if (options) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Switch(live, { live = it }); Text("  Canlı OCR (kapalıysa süreli çekim)", color = Color.White) }
+                if (!live) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf(3, 4, 5, 6, 8, 10).forEach { n -> FilterChip(interval == n, { interval = n }, label = { Text("$n sn") }) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(skipDup, { skipDup = it }); Text("  Aynı kareyi atla", color = Color.White)
+                        Switch(autoOcr, { autoOcr = it }, Modifier.padding(start = 16.dp)); Text("  Arkada OCR", color = Color.White)
+                    }
                 }
-                FilledTonalButton({ if (!busy) scope.launch { busy = true; shoot(false); busy = false } }, enabled = granted && imageCapture != null && !busy) { Text("Şimdi çek") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton({ oneShot(true) }, Modifier.weight(1f), enabled = granted && imageCapture != null && !busy && !running) { Text("Kapak çek") }
+                    FilledTonalButton({ lastIsbn[0] = null; barcodeMode = true; running = false; status = "Barkodu kameraya gösterin…" }, Modifier.weight(1f), enabled = granted) { Text("Barkod") }
+                    FilledTonalButton({ rotIdx = ((rotIdx ?: ROTATIONS.indexOf(previewView.display?.rotation ?: Surface.ROTATION_0).coerceAtLeast(0)) + 1) % 4 }, Modifier.weight(1f), enabled = !running) { Text("Yön") }
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton({ if (!busy) scope.launch { busy = true; shoot(true); busy = false } }, Modifier.weight(1f), enabled = granted && imageCapture != null && !busy && !running) { Text("Kapak çek") }
-                FilledTonalButton({ lastIsbn[0] = null; barcodeMode = true; running = false; status = "Barkodu kameraya gösterin…" }, Modifier.weight(1f), enabled = granted) { Text("Barkod oku") }
+            if (liveDone) {
+                if (liveDup) OutlinedButton({ liveAction.trySend(3) }, Modifier.fillMaxWidth()) { Text("Tekrar değil, dahil et") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ liveAction.trySend(2) }, Modifier.weight(1f)) { Text("Tekrar tara") }
+                    Button({ liveAction.trySend(1) }, Modifier.weight(1f)) { Text("Devam et") }
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ running = !running; if (running) barcodeMode = false }, Modifier.weight(1f), enabled = granted && imageCapture != null) {
+                    Text(if (running) "Duraklat" else if (live) "Taramayı başlat" else "Süreli çekimi başlat")
+                }
+                if (running || !live) FilledTonalButton({ if (live) forceShot.set(true) else oneShot(false) }, enabled = granted && imageCapture != null && !busy && liveBmp == null) { Text("Şimdi çek") }
             }
         }
     }

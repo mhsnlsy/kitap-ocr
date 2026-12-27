@@ -2,22 +2,27 @@ package tr.kitapocr.export
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import kotlinx.serialization.json.Json
+import tr.kitapocr.core.BookCompiler
 import tr.kitapocr.core.BookMeta
+import tr.kitapocr.core.CompiledBook
 import tr.kitapocr.core.EpubWriter
 import tr.kitapocr.core.ExportPage
+import tr.kitapocr.core.ImageSniff
 import tr.kitapocr.core.JsonBook
 import tr.kitapocr.core.JsonExporter
 import tr.kitapocr.core.JsonPage
 import tr.kitapocr.core.OcrPageResult
+import tr.kitapocr.core.PageLayoutText
 import tr.kitapocr.core.PdfWriter
+import tr.kitapocr.core.SourcePage
 import tr.kitapocr.core.TextExporters
 import tr.kitapocr.core.WordAligner
 import tr.kitapocr.core.WordBox
 import tr.kitapocr.data.BookEntity
 import tr.kitapocr.data.PageEntity
 import tr.kitapocr.data.Repository
+import tr.kitapocr.ocr.BitmapIo
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
@@ -25,8 +30,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 enum class ExportKind(val label: String, val ext: String, val mime: String) {
-    EPUB_TEXT("EPUB — salt metin (OCR çıktısı)", "epub", "application/epub+zip"),
-    PDF_LAYOUT("PDF — sayfa düzeninde metin (fotoğrafsız)", "pdf", "application/pdf"),
+    EPUB_TEXT("Yalnız EPUB (metin)", "epub", "application/epub+zip"),
+    PDF_LAYOUT("Yalnız PDF (sayfa düzeninde metin)", "pdf", "application/pdf"),
     PDF_SEARCHABLE("PDF — fotoğraf + görünmez metin (arşiv)", "pdf", "application/pdf"),
     PDF_IMAGES("PDF — yalnız fotoğraflar", "pdf", "application/pdf"),
     EPUB_FXL("EPUB — fotoğraf + metin katmanı (arşiv)", "epub", "application/epub+zip"),
@@ -45,15 +50,13 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
         return if (corrected != null && base.isNotEmpty()) WordAligner.align(base, corrected) else base
     }
 
-    private fun ext(path: String) = path.substringAfterLast('.', "jpg").lowercase()
+    private fun ext(path: String) = ImageSniff.ext(File(path)) ?: "jpg"
 
-    /** Sayfa görüntüsünü (JPEG/PNG olarak) verir; JPEG/PNG olmayan (WEBP) ya da PDF için PNG olan dosyalar JPEG'e çevrilir. */
+    /** Sayfa görüntüsünü JPEG/PNG verir; WEBP, HEIC ya da PDF için PNG olan dosyalar JPEG'e çevrilir. Tür uzantıdan değil içerikten anlaşılır. */
     private fun imageBytes(p: PageEntity, jpegOnly: Boolean): Pair<ByteArray, String> {
         val e = ext(p.imagePath)
-        val f = File(p.imagePath)
-        if (e == "jpg" || e == "jpeg") return f.readBytes() to "jpg"
-        if (e == "png" && !jpegOnly) return f.readBytes() to "png"
-        val bmp = BitmapFactory.decodeFile(p.imagePath) ?: error("Görüntü okunamadı")
+        if (e == "jpg" || e == "png" && !jpegOnly) return File(p.imagePath).readBytes() to e
+        val bmp = BitmapIo.decodeSampled(p.imagePath, 5000)
         val flat = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
         android.graphics.Canvas(flat).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(bmp, 0f, 0f, null) }
         bmp.recycle()
@@ -70,7 +73,8 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
     /** Sayfaları dışa aktarım biçimine çevirir; sayfa sonundaki tireli sözcükler sonraki sayfayla birleştirilir. */
     private fun ex(pages: List<PageEntity>, jpegOnly: Boolean): List<ExportPage> {
         val base = pages.mapIndexed { i, p -> exportPage(i, p, jpegOnly) }
-        val texts = tr.kitapocr.core.Dehyphenate.joinAcrossPages(base.map { it.text })
+        val body = tr.kitapocr.core.RunningHeaders.strip(base.map { it.text }, pages.map { it.correctedText == null })
+        val texts = tr.kitapocr.core.Dehyphenate.joinAcrossPages(body)
         return base.mapIndexed { i, e -> ExportPage(e.index, e.widthPx, e.heightPx, e.imageExt, e.words, texts[i], e.image) }
     }
 
@@ -88,15 +92,11 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
             val ph = if (aspect >= 1f) long else long * aspect
             val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pw.toInt().coerceAtLeast(1), ph.toInt().coerceAtLeast(1), i + 1).create())
             val cv = page.canvas
-            for (wd in p.words) {
-                if (wd.text.isEmpty()) continue
-                val hh = (wd.h * ph).coerceAtLeast(2f)
-                paint.textScaleX = 1f
-                paint.textSize = (hh * 0.8f).coerceAtMost(40f).coerceAtLeast(3f)
-                val nat = paint.measureText(wd.text)
-                val target = (wd.w * pw).coerceAtLeast(1f)
-                if (nat > 0f) paint.textScaleX = (target / nat).coerceIn(0.3f, 2.5f)
-                cv.drawText(wd.text, wd.x * pw, (wd.y + wd.h) * ph - hh * 0.2f, paint)
+            // ölçüm büyük puntoda yapılır: küçük puntoda genişlikler yuvarlanır
+            paint.textScaleX = 1f; paint.textSize = 100f
+            for (t in PageLayoutText.place(p.words, pw, ph) { paint.textScaleX = 1f; paint.textSize = 100f; paint.measureText(it) / 100f }) {
+                paint.textSize = t.size; paint.textScaleX = t.scaleX
+                cv.drawText(t.text, t.x, t.baseline, paint)
             }
             doc.finishPage(page)
             onProgress((i + 1f) / pages.size)
@@ -104,10 +104,24 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
         try { doc.writeTo(out) } finally { doc.close() }
     }
 
+    /** Kitabın yapısı (iç kapak, künye, içindekiler, önsöz, bölümler) OCR sonucundan bir kez derlenir. */
+    private fun compile(meta: BookMeta, pages: List<PageEntity>): CompiledBook = BookCompiler.compile(meta, pages.map { p ->
+        val base = p.ocrJson?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<OcrPageResult>(it) }.getOrNull() }?.words.orEmpty()
+        SourcePage(base, tr.kitapocr.core.Dehyphenate.apply(p.effectiveText), p.width, p.height, edited = p.correctedText != null || base.isEmpty())
+    })
+
+    /** Aynı OCR'dan EPUB ve PDF birlikte: ikisi de aynı sayfa seçimini, düzeltmeleri ve sırayı kullanır. Yeniden OCR yapılmaz. */
+    suspend fun writeBoth(book: BookEntity, epub: OutputStream, pdf: OutputStream, onProgress: (Float) -> Unit = {}) {
+        write(book, ExportKind.EPUB_TEXT, epub) { onProgress(it * .3f) }
+        write(book, ExportKind.PDF_LAYOUT, pdf) { onProgress(.3f + it * .7f) }
+    }
+
     suspend fun write(book: BookEntity, kind: ExportKind, out: OutputStream, onProgress: (Float) -> Unit = {}) {
         val all = repo.pageList(book.id)
         val pages = all.filter { it.dupOf == null }.ifEmpty { all }
         require(pages.isNotEmpty()) { "Kitapta sayfa yok" }
+        val needsText = kind !in setOf(ExportKind.PDF_IMAGES, ExportKind.ZIP, ExportKind.PDF_SEARCHABLE, ExportKind.EPUB_FXL)
+        require(!needsText || pages.any { it.effectiveText.isNotBlank() }) { "Henüz okunmuş metin yok; önce OCR'ı çalıştırın" }
         val meta = BookMeta(book.title, book.author, book.publisher, book.year, book.language,
             identifier = tr.kitapocr.core.Isbn.normalize(book.isbn)?.let { "urn:isbn:$it" } ?: ("urn:uuid:" + java.util.UUID.randomUUID()))
         val coverPage = pages.firstOrNull { it.id == book.coverPageId } ?: pages.first()
@@ -117,7 +131,7 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
                 val (cb, ce) = imageBytes(coverPage, false)
                 EpubWriter.write(out, meta, exs, cb, ce)
             }
-            ExportKind.EPUB_TEXT -> EpubWriter.writeReflowable(out, meta, ex(pages, false))
+            ExportKind.EPUB_TEXT -> EpubWriter.writeText(out, compile(meta, pages))
             ExportKind.PDF_LAYOUT -> layoutPdf(out, meta, ex(pages, false), onProgress)
             ExportKind.PDF_SEARCHABLE -> PdfWriter.write(out, meta, ex(pages, true), withText = true)
             ExportKind.PDF_IMAGES -> PdfWriter.write(out, meta, ex(pages, true), withText = false)

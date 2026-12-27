@@ -2,16 +2,19 @@
 
 Android için tamamen çevrimdışı kitap sayısallaştırma uygulaması (Kotlin, Jetpack Compose, Material 3, Türkçe arayüz, AMOLED koyu ve açık tema). Hedef cihaz: Samsung Galaxy S21 FE (arm64).
 
-- Hiçbir OCR bulut/ücretli servise gitmez; uygulama **INTERNET izni istemez**.
+- OCR tamamen cihazda çalışır. İnternet izni **yalnızca ISBN ile kitap bilgisi** getirmek içindir; yalnızca ISBN gönderilir.
 - Orijinal sayfa görüntüleri asla değiştirilmez; OCR metni ayrı veri katmanıdır. Ön işleme yalnızca türev kopya üretir.
 - İki motor + karşılaştırma: **PaddleOCR (PP-OCRv6 ONNX)**, **Tesseract 5.5** (tur, best/fast) ve ikisini birleştiren **Karma** mod.
 - İçe aktarma: JPG/PNG/WEBP/PDF (Fotoğraf Seçici ve SAF; geniş dosya izni yok). PDF sayfaları görüntüye çevrilir.
 - Room + WorkManager: OCR durumu kalıcıdır; uygulama kapansa da kaldığı yerden sürer.
 - Sayfa yönetimi: küçük resimler, taşı, döndür, sil, ekle, yeniden OCR. İnceleme ekranı: yakınlaştır/kaydır, kelime kutuları, düşük güven vurgusu, düzenlenebilir metin (düzeltmeler yeniden OCR'da korunur).
-- Çıktılar: EPUB 3 Sabit Düzen (görüntü + seçilebilir metin katmanı), yalnızca metin EPUB 3, aranabilir PDF, görüntü PDF, TXT, HTML, JSON (normalize kelime kutuları), sayfa görüntüleri ZIP.
+- Canlı tarama (CameraX): sayfa sabitlenince çekilir ve okunur; sonuç kullanıcı "Devam et" ya da "Tekrar tara" diyene kadar ekranda kalır. Fotoğraflar galeriye düşmez. Süreli çekim, ISBN barkodu ve kapak çekimi de vardır.
+- Satır/sayfa sonu tireleri sözlükle birleştirilir ("sosyo-ekonomik" gibi gerçek tireler korunur); sayfa numaraları ve yinelenen üst başlıklar akan metne alınmaz; tekrar taranan sayfa işaretlenir, "Tekrar değil, dahil et" kararı kalıcıdır.
+- Çıktılar: salt metin EPUB 3 (kesintisiz akış), sayfa düzeninde fotoğrafsız PDF, TXT, HTML, JSON; arşiv için fotoğraflı PDF/EPUB ve görüntü ZIP.
 
 ## Yapı
 - `core/` — saf Kotlin (JVM'de test edilebilir): Paddle hattı, okuma sırası, Tesseract TSV ayrıştırma, karma birleştirme, ön işleme, CER/WER, EPUB/PDF/TXT/HTML/JSON yazıcıları.
+- `core/.../BookCompiler.kt` — tek OCR'dan kitap: iç kapak, künye, içindekiler (bağlantılı), önsöz, bölümler, dipnotlar. "EPUB + PDF" aynı sonuçtan üretilir.
 - `app/` — Android uygulaması: Room, WorkManager, Compose arayüzü, JNI (`app/src/main/cpp`).
 - `scripts/` — sentetik test seti üretimi ve değerlendirme.
 - `samples/` — örnek metin EPUB, TXT ve HTML (tam sabit düzen EPUB ve aranabilir PDF örnekleri teslimatla ayrıca verilir; boyut nedeniyle depoda yok).
@@ -30,12 +33,15 @@ export KITAPOCR_KEYSTORE=... KITAPOCR_KEYSTORE_PASSWORD=... KITAPOCR_KEY_ALIAS=.
 
 Derleme sırasında `fetchModels` ve `fetchNativeSources` görevleri modelleri ve Tesseract/Leptonica kaynaklarını indirir ve **SHA-256 ile doğrular**; depoda büyük ikili dosya yoktur. Anahtar deposu (`*.jks`) asla depoya konmaz.
 
+Android testleri (Room/SQLite, Robolectric): `./gradlew :app:testDebugUnitTest`
+
 Çekirdek testleri: `KITAPOCR_MODELS=<modeller> KITAPOCR_PAGES=<sayfalar> KITAPOCR_OUT=<çıktı> ./gradlew :core:test`
 
 ## Dürüst sınırlamalar
 - **PP-OCRv5 yerine PP-OCRv6** kullanıldı (RapidOCR 3.10.1 paketindeki çok dilli, Türkçe dahil ONNX modeller); PP-OCRv5 modelleri bu ortamdan indirilemedi.
-- Paddle hattında 180° sınıflandırıcı, perspektif düzeltme ve metin bölgesi tespiti yok; kutular PCA ile döndürülmüş dikdörtgenlerdir (OpenCV minAreaRect değil).
+- Paddle hattında perspektif düzeltme ve metin bölgesi tespiti yok; kutular PCA ile döndürülmüş dikdörtgenlerdir (OpenCV minAreaRect değil).
 - Tesseract4Android (JitPack) erişilemediği için Tesseract/Leptonica kaynaktan, kendi CMake dosyamızla derlenir; arm64 çalışma zamanı **gerçek cihazda test edilmedi**.
+- Sözlük (`tr_words.txt.gz`, Tesseract tur verisinden) gürültülüdür: iki motorun da aynı yanlışı yaptığı ve yanlışın sözlükte bulunduğu durum düzeltilemez.
 - Doğruluk ölçümleri yalnızca **sentetik** sette yapıldı (bkz. `TEST_REPORT.md`). Gerçek kitap, cihaz hızı, RAM ve ısınma ölçülmedi.
 - PDF içe aktarma sayfaları görüntüye çevirir; PDF içindeki mevcut metin çıkarılmaz.
 - EPUB'lar EPUBCheck'ten geçer; gerçek okuyucularda metin seçimi/arama davranışı denenmedi.

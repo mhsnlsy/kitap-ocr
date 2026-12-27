@@ -23,7 +23,7 @@ import tr.kitapocr.ocr.OcrRunner
 import tr.kitapocr.work.OcrWorker
 
 class AppContainer(private val ctx: Context) {
-    val db: AppDatabase = Room.databaseBuilder(ctx, AppDatabase::class.java, "kitapocr.db").addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3).build()
+    val db: AppDatabase = Room.databaseBuilder(ctx, AppDatabase::class.java, "kitapocr.db").addMigrations(*AppDatabase.MIGRATIONS).build()
     val repo = Repository(ctx, db)
     val prefs = Prefs(ctx)
     val store = ModelStore(ctx)
@@ -45,19 +45,23 @@ class AppContainer(private val ctx: Context) {
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .addTag("ocr")
             .build()
-        WorkManager.getInstance(ctx).enqueueUniqueWork("ocr_$bookId", ExistingWorkPolicy.KEEP, req)
+        // KEEP, iş tam biterken eklenen sayfaları sessizce atlayabiliyordu
+        WorkManager.getInstance(ctx).enqueueUniqueWork("ocr_$bookId", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
     }
 
     /** Seçilen görüntü/PDF dosyalarını kitaba ekler. Eklenen sayfalar OCR kuyruğuna girer. */
     suspend fun importUris(bookId: Long, uris: List<android.net.Uri>, progress: (String) -> Unit = {}): Int {
-        var n = 0
+        var n = 0; var failed = 0
         for ((i, u) in uris.withIndex()) {
             val mime = ctx.contentResolver.getType(u).orEmpty()
             progress("Aktarılıyor ${i + 1}/${uris.size}")
             runCatching {
-                if (mime.contains("pdf")) n += repo.importPdf(bookId, u) { a, b -> progress("PDF sayfası $a/$b") }
-                else if (repo.importImage(bookId, u) != null) n++
-            }
+                if (mime.contains("pdf") || u.path.orEmpty().endsWith(".pdf", true)) n += repo.importPdf(bookId, u) { a, b -> progress("PDF sayfası $a/$b") }
+                else if (repo.importImage(bookId, u) != null) n++ else failed++
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; failed++ }
+        }
+        if (failed > 0) kotlinx.coroutines.withContext(Dispatchers.Main) {
+            android.widget.Toast.makeText(ctx, "$failed dosya okunamadığı için eklenemedi.", android.widget.Toast.LENGTH_LONG).show()
         }
         return n
     }
