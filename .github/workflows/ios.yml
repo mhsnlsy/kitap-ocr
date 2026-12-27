@@ -1,10 +1,13 @@
 name: iPhone
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      makine: { default: macos-15, description: "Mac makinesi" }
 permissions:
   contents: read
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: ${{ inputs.makine }}
     timeout-minutes: 60
     env: { KITAPOCR_IOS: "1" }
     steps:
@@ -13,7 +16,7 @@ jobs:
         with: { distribution: temurin, java-version: '21' }
       - uses: actions/cache/restore@v4
         with: { path: "~/.konan\n~/.gradle/caches\nios/parcalar/indir\nios/parcalar/tess-iphonesimulator\nios/parcalar/tess-iphoneos\nios/parcalar/native\nios/parcalar/ort\nios/parcalar/onnxruntime.xcframework", key: "ios-2-${{ hashFiles('app/src/main/cpp/*', 'ios/hazirla.sh') }}" }
-      - run: xcodebuild -version; which cmake ninja xcodegen || brew install cmake ninja xcodegen
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version; which cmake ninja xcodegen || brew install cmake ninja xcodegen
       - run: ios/hazirla.sh simulator
       - run: ./gradlew :core:iosSimulatorArm64Test || true; grep -ho "<failure message=\"[^>]*" core/build/test-results/iosSimulatorArm64Test/*.xml | head -c 5000
       - run: cd ios && xcodegen generate
