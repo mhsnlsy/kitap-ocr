@@ -5,4 +5,6 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "KitapOCR"
-include(":app", ":core")
+include(":core")
+// iPhone derlemesi Android SDK istemesin
+if (System.getenv("KITAPOCR_IOS") == null) include(":app")

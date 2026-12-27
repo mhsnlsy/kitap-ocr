@@ -1,0 +1,38 @@
+name: iPhone
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env: { KITAPOCR_IOS: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: actions/cache@v4
+        with: { path: "~/.konan\n~/.gradle/caches\nios/parcalar/indir\nios/parcalar/tess-iphonesimulator\nios/parcalar/tess-iphoneos\nios/parcalar/native\nios/parcalar/onnxruntime.xcframework", key: "ios-1-${{ hashFiles('app/src/main/cpp/*', 'ios/hazirla.sh') }}" }
+      - run: xcodebuild -version; which cmake ninja xcodegen || brew install cmake ninja xcodegen
+      - run: ios/hazirla.sh simulator
+      - run: cd ios && xcodegen generate
+      - name: Test
+        run: |
+          mkdir -p cikti; xcrun simctl list devices available | grep -E "iPhone (SE|1[67]|Air)" | head -5
+          D=$(xcrun simctl create kucuk com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation $(xcrun simctl list runtimes -j | python3 -c "import json,sys;print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['isAvailable'] and r['platform']=='iOS'][-1])"))
+          echo "D=$D" >> $GITHUB_ENV; xcrun simctl boot $D
+          set -o pipefail
+          TEST_RUNNER_CIKTI=$PWD/cikti xcodebuild test -project ios/KitapOCR.xcodeproj -scheme KitapOCR -destination "id=$D" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO 2>&1 | tee xc.log | grep -E "error:|warning: .*Uygulama|SONUC|METIN|Test Case|TEST |ORT|ld: |Undefined|XCTAssert" | grep -v "^ld: warning"
+      - name: Ekran
+        run: |
+          APP=$(find dd/Build/Products -name "KitapOCR.app" | head -1); xcrun simctl install $D "$APP"; mkdir -p o; cp ios/Testler/ornek/{sayfa01,cift1,sayfa02}.jpg o/
+          xcrun simctl launch $D dev.muhsinulusoy.kitapocr; sleep 6; xcrun simctl io $D screenshot --type=jpeg cikti/1-bos.jpg
+          xcrun simctl terminate $D dev.muhsinulusoy.kitapocr; SIMCTL_CHILD_ORNEK_KLASOR=$PWD/o xcrun simctl launch $D dev.muhsinulusoy.kitapocr -ornek -kitap; sleep 60; xcrun simctl io $D screenshot --type=jpeg cikti/2-kitap.jpg
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: cikti, path: "cikti\nxc.log" }
+      - name: Aygıt derlemesi
+        run: |
+          ios/hazirla.sh device; cd ios; set -o pipefail
+          xcodebuild build -project KitapOCR.xcodeproj -scheme KitapOCR -configuration Release -destination generic/platform=iOS -derivedDataPath ../dd2 CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|BUILD |Undefined"
+          du -sh ../dd2/Build/Products/Release-iphoneos/KitapOCR.app

@@ -86,6 +86,7 @@ import tr.kitapocr.core.FrameDiff
 import tr.kitapocr.core.PageTurnDetector
 import tr.kitapocr.data.CacheGuard
 import tr.kitapocr.core.Isbn
+import tr.kitapocr.core.decodeLuma
 import tr.kitapocr.ocr.BitmapIo
 import tr.kitapocr.ocr.Lookup
 import tr.kitapocr.ocr.fillFrom

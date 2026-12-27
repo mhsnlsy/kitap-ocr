@@ -1,24 +1,30 @@
 plugins {
-    id("org.jetbrains.kotlin.jvm")
+    id("org.jetbrains.kotlin.multiplatform")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
-java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
-dependencies {
-    api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("com.google.zxing:core:3.5.3")
-    // Çalışma zamanında Android'de onnxruntime-android sağlar; JVM testlerinde masaüstü sürümü kullanılır.
-    compileOnly("com.microsoft.onnxruntime:onnxruntime:1.20.0")
-    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.20.0")
-    testImplementation(kotlin("test"))
+// Metin ve görüntü işleme çekirdeği: Android (JVM) ve iPhone aynı kodu kullanır.
+kotlin {
+    compilerOptions { freeCompilerArgs.add("-Xexpect-actual-classes") }
+    jvm { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { t ->
+        t.binaries.framework { baseName = "KitapCore"; isStatic = true; binaryOption("bundleId", "tr.kitapocr.core") }
+    }
+    sourceSets {
+        commonMain.dependencies { api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3") }
+        commonTest.dependencies { implementation(kotlin("test")) }
+        jvmMain.dependencies {
+            implementation("com.google.zxing:core:3.5.3")
+            // Çalışma zamanında Android'de onnxruntime-android sağlar; JVM testlerinde masaüstü sürümü kullanılır.
+            compileOnly("com.microsoft.onnxruntime:onnxruntime:1.20.0")
+        }
+        jvmTest.dependencies { implementation(kotlin("test-junit")); implementation("com.microsoft.onnxruntime:onnxruntime:1.20.0") }
+    }
 }
-tasks.test {
+java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+tasks.named<Test>("jvmTest") {
     useJUnit()
     maxHeapSize = "2g"
-    systemProperty("kitapocr.models", System.getenv("KITAPOCR_MODELS") ?: "")
-    systemProperty("kitapocr.spread", System.getenv("KITAPOCR_SPREAD") ?: "")
-    systemProperty("kitapocr.tess", System.getenv("KITAPOCR_TESS") ?: "")
-    systemProperty("kitapocr.out", System.getenv("KITAPOCR_OUT") ?: "")
-    systemProperty("kitapocr.pages", System.getenv("KITAPOCR_PAGES") ?: "")
+    for (k in listOf("models", "spread", "tess", "out", "pages", "book", "photo")) systemProperty("kitapocr.$k", System.getenv("KITAPOCR_" + k.uppercase()) ?: "")
     testLogging { showStandardStreams = true }
 }
+tasks.register("test") { dependsOn("jvmTest") }

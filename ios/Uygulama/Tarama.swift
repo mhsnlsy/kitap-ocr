@@ -1,0 +1,165 @@
+import SwiftUI
+import AVFoundation
+import KitapCore
+
+/// Kamera: önizleme, fotoğraf, sayfa çevrilme algılama ve barkod.
+final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureMetadataOutputObjectsDelegate {
+    let oturum = AVCaptureSession()
+    @Published var sorun: String?
+    @Published var isikVar = false
+    var hazir: (() -> Void)?        // sayfa yeni ve sabit (ana iş parçacığı)
+    var barkod: ((String) -> Void)?
+    private let foto = AVCapturePhotoOutput(), kuyruk = DispatchQueue(label: "kamera"), kare = DispatchQueue(label: "kamera.kare")
+    private let algila = PageTurnDetector(stableNeeded: 4)
+    private var aygit: AVCaptureDevice?, son: KotlinFloatArray?, sonZaman = 0.0, izle = false
+    private var cekildi: ((Data?) -> Void)?
+
+    func ac(barkodlu: Bool = false) {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: kur(barkodlu)
+        case .notDetermined: AVCaptureDevice.requestAccess(for: .video) { v in DispatchQueue.main.async { v ? self.kur(barkodlu) : self.izinYok() } }
+        default: izinYok()
+        }
+    }
+    private func izinYok() { sorun = "Kamera izni kapalı. Ayarlar > Kitap OCR bölümünden açabilirsiniz." }
+    private func kur(_ barkodlu: Bool) { kuyruk.async { [self] in
+        if !oturum.inputs.isEmpty { oturum.startRunning(); return }
+        guard let a = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back), let g = try? AVCaptureDeviceInput(device: a) else { DispatchQueue.main.async { self.sorun = "Bu aygıtta kullanılabilir kamera yok." }; return }
+        aygit = a; oturum.beginConfiguration(); oturum.sessionPreset = barkodlu ? .high : .photo
+        if oturum.canAddInput(g) { oturum.addInput(g) }
+        if barkodlu { let m = AVCaptureMetadataOutput(); if oturum.canAddOutput(m) { oturum.addOutput(m); m.setMetadataObjectsDelegate(self, queue: .main); if m.availableMetadataObjectTypes.contains(.ean13) { m.metadataObjectTypes = [.ean13] } } }
+        else {
+            if oturum.canAddOutput(foto) { oturum.addOutput(foto); foto.isHighResolutionCaptureEnabled = true; foto.maxPhotoQualityPrioritization = .quality }
+            let v = AVCaptureVideoDataOutput(); v.alwaysDiscardsLateVideoFrames = true; v.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
+            v.setSampleBufferDelegate(self, queue: kare); if oturum.canAddOutput(v) { oturum.addOutput(v) }
+        }
+        if (try? a.lockForConfiguration()) != nil { if a.isFocusModeSupported(.continuousAutoFocus) { a.focusMode = .continuousAutoFocus }; if a.isAutoFocusRangeRestrictionSupported { a.autoFocusRangeRestriction = .near }; a.unlockForConfiguration() }
+        oturum.commitConfiguration(); oturum.startRunning(); let t = a.hasTorch; DispatchQueue.main.async { self.isikVar = t }
+    } }
+    func kapat() { kuyruk.async { if self.oturum.isRunning { self.oturum.stopRunning() } } }
+    func isik(_ a: Bool) { kuyruk.async { guard let d = self.aygit, d.hasTorch, (try? d.lockForConfiguration()) != nil else { return }; d.torchMode = a ? .on : .off; d.unlockForConfiguration() } }
+
+    /// Yeni sayfa beklemeye başlar; `ayni` doğruysa hareket aranmaz (ilk sayfa, yeniden tarama).
+    func bekle(ayni: Bool) { kare.async { self.algila.reset(reference: ayni ? nil : self.cekilen); self.izle = true } }
+    func birak() { kare.async { self.izle = false } }
+    private var cekilen: KotlinFloatArray?
+
+    func cek(_ f: @escaping (Data?) -> Void) {
+        kare.async { self.izle = false; self.cekilen = self.son }
+        kuyruk.async { guard self.oturum.isRunning else { DispatchQueue.main.async { f(nil) }; return }
+            self.cekildi = f; let s = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg]); s.isHighResolutionPhotoEnabled = true; s.flashMode = .off
+            if let c = self.foto.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = .portrait }
+            self.foto.capturePhoto(with: s, delegate: self) }
+    }
+    func photoOutput(_ o: AVCapturePhotoOutput, didFinishProcessingPhoto p: AVCapturePhoto, error: Error?) { let d = error == nil ? p.fileDataRepresentation() : nil; DispatchQueue.main.async { let f = self.cekildi; self.cekildi = nil; f?(d) } }
+
+    func captureOutput(_ o: AVCaptureOutput, didOutput b: CMSampleBuffer, from c: AVCaptureConnection) {
+        let t = CACurrentMediaTime(); guard t - sonZaman > 0.12, let p = CMSampleBufferGetImageBuffer(b) else { return }; sonZaman = t
+        CVPixelBufferLockBaseAddress(p, .readOnly); defer { CVPixelBufferUnlockBaseAddress(p, .readOnly) }
+        guard let a = CVPixelBufferGetBaseAddressOfPlane(p, 0) else { return }
+        let w = CVPixelBufferGetWidthOfPlane(p, 0), h = CVPixelBufferGetHeightOfPlane(p, 0), s = CVPixelBufferGetBytesPerRowOfPlane(p, 0)
+        // 4'te bire seyrelt: küçük karşılaştırma görüntüsü için yeterli
+        let kw = w / 4, kh = h / 4; var d = Data(count: kw * kh); let k = a.assumingMemoryBound(to: UInt8.self)
+        d.withUnsafeMutableBytes { q in let o = q.bindMemory(to: UInt8.self); for y in 0..<kh { let r = k + y * 4 * s; for x in 0..<kw { o[y * kw + x] = r[x * 4] } } }
+        let kucuk = IosCore.shared.thumb(luma: d, w: Int32(kw), h: Int32(kh)); son = kucuk
+        guard izle, algila.feed(t: kucuk) else { return }
+        izle = false; DispatchQueue.main.async { self.hazir?() }
+    }
+    func metadataOutput(_ o: AVCaptureMetadataOutput, didOutput m: [AVMetadataObject], from c: AVCaptureConnection) { for x in m { if let v = (x as? AVMetadataMachineReadableCodeObject)?.stringValue, let i = IosKopru.isbn(v) { barkod?(i); barkod = nil; return } } }
+}
+
+struct Onizleme: UIViewRepresentable {
+    let oturum: AVCaptureSession; var doldur = false
+    final class V: UIView { override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }; var k: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer } }
+    func makeUIView(context: Context) -> V { let v = V(); v.backgroundColor = .black; v.k.session = oturum; v.k.videoGravity = doldur ? .resizeAspectFill : .resizeAspect; return v }
+    func updateUIView(_ v: V, context: Context) {}
+}
+
+struct BarkodGorunumu: View {
+    let bulundu: (String) -> Void
+    @StateObject private var kamera = Kamera()
+    @Environment(\.dismiss) private var kapat
+    var body: some View {
+        ZStack { Color.black.ignoresSafeArea(); Onizleme(oturum: kamera.oturum, doldur: true).ignoresSafeArea()
+            RoundedRectangle(cornerRadius: 12).stroke(.white, lineWidth: 2).frame(width: 280, height: 130)
+            VStack { HStack { Button("Kapat") { kapat() }.buttonStyle(.bordered).tint(.white); Spacer() }; Spacer(); Text(kamera.sorun ?? "Arka kapaktaki barkodu çerçeveye getirin").foregroundColor(.white).multilineTextAlignment(.center) }.padding(20)
+        }.onAppear { kamera.barkod = { UINotificationFeedbackGenerator().notificationOccurred(.success); bulundu($0) }; kamera.ac(barkodlu: true) }.onDisappear { kamera.kapat() }
+    }
+}
+
+/// Canlı tarama: sayfa sabitlenince çeker, okur, sonucu kullanıcı onaylayana kadar gösterir.
+struct TaramaGorunumu: View {
+    let kitap: UUID
+    enum Asama { case bekliyor, cekiyor, okuyor, sonuc }
+    @StateObject private var kamera = Kamera()
+    @EnvironmentObject var depo: Depo
+    @Environment(\.dismiss) private var kapat
+    @Environment(\.scenePhase) private var evre
+    @State private var asama = Asama.bekliyor
+    @State private var resimler: [UIImage] = []
+    @State private var kutular: [Int: [Kutu]] = [:]
+    @State private var ilerleme: Float = 0
+    @State private var kimlikler: [Int64] = []
+    @State private var yenile: Int64?
+    @State private var hata: String?
+    @State private var isik = false
+    @State private var sayi = 0
+
+    private var sayfalar: [Sayfa] { kimlikler.compactMap { depo.sayfa(kitap, $0) } }
+    private var tekrar: Bool { asama == .sonuc && sayfalar.contains { $0.tekrar != nil } }
+    private var sorunlu: Bool { hata != nil || tekrar || sayfalar.contains { $0.uyari != nil || $0.dusuk >= 3 || $0.kelime < 5 } }
+    private var durum: String {
+        if let s = kamera.sorun { return s }
+        switch asama {
+        case .bekliyor: return yenile != nil ? "Aynı sayfayı sabit tutun" : sayi == 0 ? "Sayfayı hizalayıp sabit tutun, kendisi çeker" : "Sayfayı çevirin"
+        case .cekiyor: return "Çekiliyor, kıpırdatmayın"
+        case .okuyor: return "Okunuyor"
+        case .sonuc:
+            if let h = hata { return h }
+            if let u = sayfalar.compactMap({ $0.uyari }).first { return u }
+            if tekrar { return "Bu sayfa daha önce taranmış görünüyor; kitaba eklenmeyecek." }
+            let n = sayfalar.reduce(0) { $0 + $1.kelime }, d = sayfalar.reduce(0) { $0 + $1.dusuk }
+            if n == 0 { return "Bu sayfada yazı bulunamadı." }
+            return (sayfalar.count > 1 ? "Çift sayfa: " : "") + "\(n) kelime okundu" + (d > 0 ? ", \(d) tanesi şüpheli" : "")
+        }
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack { Button("Bitir") { kapat() }; Spacer(); if sayi > 0 { Text("\(sayi) sayfa").font(.subheadline.monospacedDigit()) }; Spacer()
+                Button { isik.toggle(); kamera.isik(isik) } label: { Image(systemName: isik ? "bolt.fill" : "bolt.slash") }.disabled(!kamera.isikVar).accessibilityLabel(isik ? "Işığı kapat" : "Işığı aç") }.padding(.horizontal, 18).frame(height: 48)
+            ZStack {
+                Onizleme(oturum: kamera.oturum)
+                if !resimler.isEmpty { Color.black; HStack(spacing: 4) { ForEach(resimler.indices, id: \.self) { i in Image(uiImage: resimler[i]).resizable().aspectRatio(contentMode: .fit).overlay { KutuKatmani(kutular: kutular[i] ?? [], bitti: asama == .sonuc) } } } }
+            }.clipped()
+            VStack(spacing: 12) {
+                if asama == .okuyor { ProgressView(value: ilerleme) }
+                Text(durum).font(.subheadline).multilineTextAlignment(.center).foregroundColor(asama == .sonuc ? (sorunlu ? .orange : .green) : .white).frame(minHeight: 40)
+                if asama == .sonuc {
+                    if tekrar { Button { kimlikler.forEach { k in depo.degistir(kitap, k) { $0.tekrar = nil; $0.tekrarDegil = true } }; devam() } label: { Text("Tekrar değil, ekle").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.bordered) }
+                    HStack(spacing: 12) {
+                        Button { yenile = kimlikler.first; sayi -= kimlikler.count; siradaki(ayni: true) } label: { Text("Tekrar tara").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
+                        Button { devam() } label: { Text("Devam et").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.borderedProminent)
+                    }
+                } else { Button { cek() } label: { Text("Şimdi çek").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.borderedProminent).disabled(asama != .bekliyor || kamera.sorun != nil) }
+            }.padding(16)
+        }.background(Color.black.ignoresSafeArea()).foregroundColor(.white).environment(\.colorScheme, .dark).tint(Renk.kiremit)
+        .onAppear { Motor.ortak.durdur(); UIApplication.shared.isIdleTimerDisabled = true; kamera.hazir = { if asama == .bekliyor { cek() } }; kamera.ac(); kamera.bekle(ayni: true) }
+        .onDisappear { kamera.isik(false); kamera.kapat(); UIApplication.shared.isIdleTimerDisabled = false }
+        .onChange(of: evre) { if $0 == .active { kamera.ac() } }
+    }
+    private func devam() { siradaki(ayni: false) }
+    private func siradaki(ayni: Bool) { resimler = []; kutular = [:]; hata = nil; kimlikler = []; asama = .bekliyor
+        // elle basılan düğme telefonu oynatır; önce dursun
+        DispatchQueue.main.asyncAfter(deadline: .now() + (ayni ? 0.9 : 0)) { if asama == .bekliyor { kamera.bekle(ayni: ayni) } } }
+    private func cek() {
+        guard asama == .bekliyor else { return }; asama = .cekiyor
+        kamera.cek { d in
+            guard let d = d, let s = depo.sayfaEkle(kitap, d, yerine: yenile) else { hata = "Fotoğraf kaydedilemedi. Depolama dolu olabilir."; kimlikler = []; asama = .sonuc; return }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred(); yenile = nil; asama = .okuyor; ilerleme = 0; kimlikler = [s]
+            Motor.ortak.oku(kitap, s, hazir: { resimler = $0 }, ilerleme: { ilerleme = $0 }, kelime: { kutular[$0] = $1 }) { r in
+                switch r { case .success(let k): kimlikler = k; sayi += k.count; case .failure(let e): sayi += 1; hata = "Okunamadı: \(e.localizedDescription). Fotoğraf saklandı." }
+                asama = .sonuc; UINotificationFeedbackGenerator().notificationOccurred(sorunlu ? .warning : .success)
+            }
+        }
+    }
+}

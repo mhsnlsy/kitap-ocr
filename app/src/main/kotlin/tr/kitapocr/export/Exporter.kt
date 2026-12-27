@@ -9,6 +9,7 @@ import tr.kitapocr.core.CompiledBook
 import tr.kitapocr.core.EpubWriter
 import tr.kitapocr.core.ExportPage
 import tr.kitapocr.core.ImageSniff
+import tr.kitapocr.core.ext
 import tr.kitapocr.core.JsonBook
 import tr.kitapocr.core.JsonExporter
 import tr.kitapocr.core.JsonPage

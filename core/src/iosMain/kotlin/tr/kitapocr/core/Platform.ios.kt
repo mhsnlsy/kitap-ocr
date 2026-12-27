@@ -1,0 +1,48 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
+package tr.kitapocr.core
+
+import kotlinx.cinterop.*
+import platform.Foundation.*
+import platform.darwin.*
+import platform.posix.memcpy
+import platform.zlib.*
+
+actual abstract class OutStream actual constructor() {
+    actual abstract fun write(b: Int)
+    actual open fun write(b: ByteArray) = write(b, 0, b.size)
+    actual open fun write(b: ByteArray, off: Int, len: Int) { for (i in off until off + len) write(b[i].toInt()) }
+    actual open fun flush() {}
+}
+
+@Suppress("CAST_NEVER_SUCCEEDS")
+internal actual fun nfc(s: String): String = (s as NSString).precomposedStringWithCanonicalMapping
+internal actual fun nanoTime(): Long = clock_gettime_nsec_np(CLOCK_UPTIME_RAW.convert()).toLong()
+internal actual fun utcNow(): String = NSISO8601DateFormatter().stringFromDate(NSDate())
+internal actual fun randomUuid(): String = NSUUID().UUIDString.lowercase()
+internal actual fun <T> locked(lock: Any, block: () -> T): T = block() // kamera karesi tek kuyrukta işlenir
+internal actual fun parallelFor(n: Int, body: (Int) -> Unit) {
+    val parts = 16; val step = (n + parts - 1) / parts
+    dispatch_apply(parts.convert(), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED.convert(), 0u)) { p ->
+        val a = p.toInt() * step; for (i in a until minOf(n, a + step)) body(i)
+    }
+}
+internal actual fun deflate(b: ByteArray): ByteArray = memScoped {
+    val z = alloc<z_stream>(); z.zalloc = null; z.zfree = null; z.opaque = null
+    check(deflateInit2_(z.ptr, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY, zlibVersion()?.toKString(), sizeOf<z_stream>().toInt()) == Z_OK)
+    val out = ByteArray(deflateBound(z.ptr, b.size.convert()).toInt() + 16)
+    val src = if (b.isEmpty()) ByteArray(1) else b
+    val n = src.usePinned { i -> out.usePinned { o ->
+        z.next_in = i.addressOf(0).reinterpret(); z.avail_in = b.size.convert(); z.next_out = o.addressOf(0).reinterpret(); z.avail_out = out.size.convert()
+        check(deflate(z.ptr, Z_FINISH) == Z_STREAM_END); z.total_out.toInt()
+    } }
+    deflateEnd(z.ptr); out.copyOf(n)
+}
+internal actual fun forEachLexiconWord(f: (String) -> Unit): Boolean {
+    val path = NSBundle.mainBundle.pathForResource("tr_words", "txt") ?: IosCore.lexiconPath ?: return false
+    val d = NSData.dataWithContentsOfFile(path)?.toBytes() ?: return false
+    var a = 0; for (i in d.indices) if (d[i] == 10.toByte()) { f(d.decodeToString(a, i).trimEnd('\r')); a = i + 1 }
+    if (a < d.size) f(d.decodeToString(a, d.size)); return true
+}
+
+fun NSData.toBytes(): ByteArray { val n = length.toInt(); val r = ByteArray(n); if (n > 0) r.usePinned { memcpy(it.addressOf(0), bytes, length) }; return r }
+fun ByteArray.toData(): NSData = if (isEmpty()) NSData() else usePinned { NSData.create(bytes = it.addressOf(0), length = size.convert()) }

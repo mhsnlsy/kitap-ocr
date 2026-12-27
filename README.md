@@ -36,7 +36,7 @@ Derleme sırasında `fetchModels` ve `fetchNativeSources` görevleri modelleri v
 
 Android testleri (Room/SQLite, Robolectric): `./gradlew :app:testDebugUnitTest`
 
-Çekirdek testleri: `KITAPOCR_MODELS=<modeller> KITAPOCR_PAGES=<sayfalar> KITAPOCR_OUT=<çıktı> ./gradlew :core:test`
+Çekirdek testleri: `KITAPOCR_MODELS=<modeller> KITAPOCR_PAGES=<sayfalar> KITAPOCR_OUT=<çıktı> ./gradlew :core:jvmTest`
 
 ## Dürüst sınırlamalar
 - **PP-OCRv5 yerine PP-OCRv6** kullanıldı (RapidOCR 3.10.1 paketindeki çok dilli, Türkçe dahil ONNX modeller); PP-OCRv5 modelleri bu ortamdan indirilemedi.
@@ -52,4 +52,4 @@ Android testleri (Room/SQLite, Robolectric): `./gradlew :app:testDebugUnitTest`
 
 - `core/PagePrep.kt`: metin tespit haritasından satır izleme (`LineTracer`), silindirik sayfa modeliyle düzleştirme (`Dewarp`), çift sayfa ayırma (`PagePrep.findSplit`), kenardan giren parmağı kapatma (`FingerRemover`). Hepsi türev kopyada çalışır; özgün fotoğraf değişmez.
 - Parmağın altında kalan yazı geri getirilemez; uygulama bunu sayfada uyarı olarak gösterir.
-- Sentetik ölçüm: `python3 scripts/gen_spread.py KLASÖR`, sonra `KITAPOCR_SPREAD=KLASÖR KITAPOCR_MODELS=... ./gradlew :core:test --tests '*PagePrepTest*'`.
+- Sentetik ölçüm: `python3 scripts/gen_spread.py KLASÖR`, sonra `KITAPOCR_SPREAD=KLASÖR KITAPOCR_MODELS=... ./gradlew :core:jvmTest --tests '*PagePrepTest*'`.
