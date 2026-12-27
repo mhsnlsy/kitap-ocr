@@ -56,6 +56,8 @@ class DupTest {
         assertFalse(TextSimilarity.isDuplicate("BÖLÜM I", "BÖLÜM II"))
         assertFalse(TextSimilarity.isDuplicate("Bölüm 3", "Bölüm 4"))
         assertFalse(TextSimilarity.isDuplicate("BİRİNCİ BÖLÜM", "İKİNCİ BÖLÜM"))
+        assertFalse(TextSimilarity.isDuplicate("BİRİNCİ BÖLÜM\nKuruluş", "İKİNCİ BÖLÜM\nKuruluş"))
+        assertFalse(TextSimilarity.isDuplicate("ALTINCI BÖLÜM\nOsmanlı Döneminde İstanbul", "YEDİNCİ BÖLÜM\nOsmanlı Döneminde İstanbul"))
         assertFalse(TextSimilarity.isDuplicate("", ""))
     }
     @Test fun ocrNoiseStillDuplicate() = assertTrue(TextSimilarity.isDuplicate(long, long.replace("önemli", "onemlı").replace("ticaret", "tlcaret").replace("çarşıların", "carşıiarın")))

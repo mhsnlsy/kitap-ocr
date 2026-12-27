@@ -154,7 +154,7 @@ object BookCompiler {
                 toc != null && !bodySeen && toc.ratio >= .65f && toc.entries.size >= 6 -> SectionKind.TOC
                 (i < frontEnd || i >= pages.size - 3) && !heads && colophonScore(pages[i].text) >= 4 -> SectionKind.COLOPHON
                 i < 8 && !bodySeen && !heads && words <= 45 && kinds.none { it == SectionKind.TOC } && ls.none { l -> // cümle akışı varsa iç kapak değil, kısa bir metin sayfasıdır
-                    val w = l.text.split(' ').size; w > 1 && l.text.first().isLowerCase() || w > 2 && l.text.last() in ".,;-" } -> SectionKind.TITLE
+                    val w = l.text.split(' ').size; w > 1 && l.text.first().isLowerCase() || w > 2 && l.text.last() in ".,;" || l.text.last() == '-' } -> SectionKind.TITLE
                 else -> SectionKind.BODY.also { bodySeen = true }
             }
             if (kinds[i] == SectionKind.TOC) tocs[i] = toc

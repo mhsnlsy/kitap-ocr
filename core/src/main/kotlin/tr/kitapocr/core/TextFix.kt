@@ -84,12 +84,16 @@ object TextSimilarity {
     fun isDuplicate(a: String, b: String): Boolean {
         val j = jaccard(a, b)
         if (j >= 0f) return j >= DUPLICATE
-        val ca = lower(a).filter { it.isLetterOrDigit() }; val cb = lower(b).filter { it.isLetterOrDigit() }
-        if (ca.length < 4 || cb.length < 4) return false
         if (numbers(a) != numbers(b)) return false
-        val longest = maxOf(ca.length, cb.length)
+        val wa = BookCompiler.fold(a).split(' ').filter { it.isNotEmpty() }; val wb = BookCompiler.fold(b).split(' ').filter { it.isNotEmpty() }
+        val ca = wa.joinToString(""); val cb = wb.joinToString(""); val longest = maxOf(ca.length, cb.length)
+        if (ca.length < 4 || cb.length < 4) return false
+        if (ca == cb) return true
         if (kotlin.math.abs(ca.length - cb.length) > longest * (1 - SHORT)) return false
-        return 1f - TextMetrics.levenshtein(ca.toList(), cb.toList()).toFloat() / longest >= SHORT
+        val sim = 1f - TextMetrics.levenshtein(ca.toList(), cb.toList()).toFloat() / longest
+        // OCR gürültüsü sözcük başına bir harfi bozar; "birinci" ile "ikinci" ise farklı sözcüktür
+        if (wa.size == wb.size) return sim >= SHORT && wa.indices.all { wa[it] == wb[it] || wa[it].length >= 5 && wb[it].length >= 5 && TextMetrics.levenshtein(wa[it].toList(), wb[it].toList()) <= 1 }
+        return sim >= 0.95f
     }
 
     fun isShort(s: String) = tokens(s).size < 25

@@ -26,7 +26,7 @@ Süre (x86, 2 çekirdek, yalnızca bilgi): Paddle ≈ 2–3,4 sn/sayfa, Tesserac
 - Sayfa yönü: 12 sayfa × 4 yön = 48/48.
 
 - `scripts/gen_book.py` ile üretilen 10 sayfalık kitapta (iç kapak, künye, içindekiler, önsöz, bölümler) üç motor modunda bölümler doğru ayrıldı; EPUBCheck 0 hata.
-- `RepositoryTest` (Android/Room) yazıldı ve derleniyor, ancak Robolectric çalışma zamanı indirilemediği için **çalıştırılamadı**. 3→4 veritabanı geçişi ayrıca SQLite üzerinde denendi.
+- `RepositoryTest` (Android/Room, Robolectric; gerçek cihaz değil): GitHub Actions "Testler" işinde çalışır.
 
 ## Ölçülmeyenler (açıkça)
 - Gerçek cihazda hız, bellek, ısınma, kararlılık; arka planda devam etme davranışı.
