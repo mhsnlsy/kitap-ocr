@@ -301,21 +301,46 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                 status = "Taranıyor… (her sayfa bir kez)"
                 val result = c.runner.process(pid, c.prefs.engine, { liveProgress = it }, { w -> liveWords = w },
                     onReady = { pg -> liveBmp = runCatching { BitmapIo.decodeSampled(pg.imagePath, 1400) }.getOrNull() })
+                var done = result.getOrNull()
+                val note = done?.note
+                val ids = arrayListOf(pid)
+                // Çift sayfa: sağ sayfa da hemen okunur, ikisi yan yana gösterilir
+                val pair = done?.pairId?.let { c.repo.getPage(it) }
+                var pairNote: String? = null; var pairFailed = false
+                if (done != null) liveWords = parseWords(done.ocrJson)
+                val leftDone = done
+                if (pair != null) {
+                    ids += pair.id; status = "Sağ sayfa taranıyor…"; liveProgress = 0f
+                    val lb = liveBmp; val lw = liveWords; var k = 1f
+                    fun rightWords(w: List<tr.kitapocr.core.WordBox>) = w.map { it.copy(x = k + it.x * (1 - k), w = it.w * (1 - k)) }
+                    fun leftWords() = lw.map { it.copy(x = it.x * k, w = it.w * k) }
+                    val rr = c.runner.process(pair.id, c.prefs.engine, { liveProgress = it }, { w -> liveWords = leftWords() + rightWords(w) }, onReady = { pg ->
+                        val rb = runCatching { BitmapIo.decodeSampled(pg.imagePath, 1400) }.getOrNull()
+                        if (lb != null && rb != null) {
+                            val rw = (rb.width * lb.height.toFloat() / rb.height).toInt().coerceAtLeast(1)
+                            val both = android.graphics.Bitmap.createBitmap(lb.width + rw, lb.height, android.graphics.Bitmap.Config.ARGB_8888)
+                            android.graphics.Canvas(both).apply { drawBitmap(lb, 0f, 0f, null); drawBitmap(rb, null, android.graphics.Rect(lb.width, 0, lb.width + rw, lb.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)) }
+                            k = lb.width.toFloat() / both.width; liveWords = leftWords(); liveBmp = both
+                        }
+                    }).getOrNull()
+                    if (rr != null) { liveWords = leftWords() + rightWords(parseWords(rr.ocrJson)); pairNote = rr.note; done = rr } else { liveWords = leftWords(); pairFailed = true }
+                }
                 withContext(Dispatchers.IO) { CacheGuard.trim(ctx) }
-                val done = result.getOrNull()
+                val warn = note ?: pairNote
                 if (done != null) {
-                    liveWords = parseWords(done.ocrJson)
-                    shots++; liveDup = done.dupOf != null
+                    shots += ids.size; liveDup = leftDone?.dupOf != null || done.dupOf != null
                     liveLowCount = liveWords.count { it.conf < low }
-                    liveNeedsRetry = liveLowCount >= 3 || liveWords.size < 5
+                    liveNeedsRetry = liveLowCount >= 3 || liveWords.size < 5 || warn != null || pairFailed
                 } else { liveWords = emptyList(); liveDup = false; liveLowCount = 0; liveNeedsRetry = true }
                 val tail = done?.ocrText.orEmpty().trimEnd()
                 status = when {
                     done == null -> "OCR hatası: ${result.exceptionOrNull()?.message}. Tekrar tarayın ya da devam edin; sayfanın fotoğrafı saklandı."
+                    warn != null -> warn
+                    pairFailed -> "Sağ sayfa okunamadı; tekrar tarayın ya da devam edin."
                     liveDup -> "Bu sayfa daha önce taranmış görünüyor; dışa aktarılmayacak."
                     liveWords.isEmpty() -> "Bu sayfada yazı bulunamadı."
-                    liveLowCount > 0 -> "${done.wordCount} kelime okundu, $liveLowCount tanesi (turuncu) düşük güvenli."
-                    else -> "${done.wordCount} kelime okundu, düşük güvenli kelime yok."
+                    liveLowCount > 0 -> (if (pair != null) "Çift sayfa: " else "") + "${liveWords.size} kelime okundu, $liveLowCount tanesi (turuncu) düşük güvenli."
+                    else -> (if (pair != null) "Çift sayfa: " else "") + "${liveWords.size} kelime okundu, düşük güvenli kelime yok."
                 } + if (tail.isNotEmpty() && tail.last() in "-\u2010\u2011\u2013\u00AD") " Son sözcük bölünmüş; sonraki sayfayla birleştirilecek." else ""
                 liveAction.tryReceive()
                 liveDone = true
@@ -324,8 +349,8 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                 val act = liveAction.receive()
                 liveBmp = null; liveWords = emptyList(); liveDone = false
                 when (act) {
-                    2 -> { retake = pid; shots--; delay(900); arm(null) }
-                    3 -> { c.repo.keepPage(pid); arm(atShot) }
+                    2 -> { retake = pid; if (done != null) shots -= ids.size; delay(900); arm(null) }
+                    3 -> { ids.forEach { q -> if (c.repo.getPage(q)?.dupOf != null) c.repo.keepPage(q) }; arm(atShot) }
                     else -> arm(atShot)
                 }
             }

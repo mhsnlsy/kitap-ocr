@@ -189,7 +189,7 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("${i + 1}", style = MaterialTheme.typography.labelLarge)
-                                Text(if (p.dupOf != null) "Tekrar — dışa aktarılmaz" else statusLabel(p.status), style = MaterialTheme.typography.labelSmall)
+                                Text(if (p.dupOf != null) "Tekrar — dışa aktarılmaz" else if (p.note != null) "Uyarı var — açıp bakın" else statusLabel(p.status), style = MaterialTheme.typography.labelSmall)
                             }
                             Box {
                                 TextButton({ pageMenu = p }, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { Text("⋮") }
@@ -199,6 +199,9 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                                     DropdownMenuItem({ Text("Öne taşı") }, { pageMenu = null; scope.launch { c.repo.movePage(p.id, -1) } }, enabled = i > 0)
                                     DropdownMenuItem({ Text("Arkaya taşı") }, { pageMenu = null; scope.launch { c.repo.movePage(p.id, 1) } }, enabled = i < pages.lastIndex)
                                     DropdownMenuItem({ Text("Yeniden OCR") }, { pageMenu = null; scope.launch { c.repo.requeuePage(p.id); c.startOcr(bookId) } })
+                                    if (p.basePath != null) DropdownMenuItem({ Text("Çift sayfa değil, birleştir") }, { pageMenu = null; scope.launch { c.repo.mergeSpread(p.id); c.startOcr(bookId) } })
+                                    else DropdownMenuItem({ Text("Çift sayfayı ayır") }, { pageMenu = null; scope.launch { c.repo.forceSpread(p.id); c.startOcr(bookId) } })
+                                    DropdownMenuItem({ Text(if (p.cleanOff) "Düzleştirmeyi aç" else "Düzleştirmeyi kapat") }, { pageMenu = null; scope.launch { c.repo.setCleanOff(p.id, !p.cleanOff); c.startOcr(bookId) } })
                                     if (p.dupOf != null) DropdownMenuItem({ Text("Tekrar değil, dahil et") }, { pageMenu = null; scope.launch { c.repo.keepPage(p.id) } })
                                     DropdownMenuItem({ Text("Kapak yap") }, { pageMenu = null; b?.let { bk -> scope.launch { c.repo.updateBook(bk.copy(coverPageId = p.id)) } } })
                                     DropdownMenuItem({ Text("Sil") }, { pageMenu = null; scope.launch { c.repo.deletePage(p.id) } })

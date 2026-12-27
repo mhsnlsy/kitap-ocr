@@ -47,3 +47,9 @@ Android testleri (Room/SQLite, Robolectric): `./gradlew :app:testDebugUnitTest`
 - PDF içe aktarma sayfaları görüntüye çevirir; PDF içindeki mevcut metin çıkarılmaz.
 - EPUB'lar EPUBCheck'ten geçer; gerçek okuyucularda metin seçimi/arama davranışı denenmedi.
 - Aranabilir PDF'de `pdftotext -layout` bazı sözcükler arasında boşluk bırakabilir.
+
+## 1.6.0: kıvrık sayfa, çift sayfa, parmak
+
+- `core/PagePrep.kt`: metin tespit haritasından satır izleme (`LineTracer`), silindirik sayfa modeliyle düzleştirme (`Dewarp`), çift sayfa ayırma (`PagePrep.findSplit`), kenardan giren parmağı kapatma (`FingerRemover`). Hepsi türev kopyada çalışır; özgün fotoğraf değişmez.
+- Parmağın altında kalan yazı geri getirilemez; uygulama bunu sayfada uyarı olarak gösterir.
+- Sentetik ölçüm: `python3 scripts/gen_spread.py KLASÖR`, sonra `KITAPOCR_SPREAD=KLASÖR KITAPOCR_MODELS=... ./gradlew :core:test --tests '*PagePrepTest*'`.

@@ -54,6 +54,18 @@ data class PageEntity(
     @androidx.room.ColumnInfo(defaultValue = "0") val dupKeep: Boolean = false,
     /** Kullanıcı sayfayı elle döndürdü: otomatik yön denetimi artık karışmaz. */
     @androidx.room.ColumnInfo(defaultValue = "0") val orientFixed: Boolean = false,
+    /** Çift sayfadan ayrılan yarının kaynağı; null ise kaynak [originalPath]'tir. Özgün fotoğraf iki yarıda da aynıdır. */
+    val basePath: String? = null,
+    /** Aynı fotoğraftaki öteki sayfa. */
+    val pairId: Long? = null,
+    /** Ayrılmadan önceki dönme açısı; birleştirince geri konur. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val splitRotation: Int = 0,
+    /** Çift sayfa: 0 otomatik, 1 hiç ayırma, 2 kullanıcı ayrılmasını istedi. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val spreadMode: Int = 0,
+    /** Bu sayfada kıvrık düzeltme ve parmak silme kapalı. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val cleanOff: Boolean = false,
+    /** Kullanıcıya uyarı (ör. parmak yazıyı kapatıyor). */
+    val note: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val statusEnum: PageStatus get() = runCatching { PageStatus.valueOf(status) }.getOrDefault(PageStatus.PENDING)
@@ -64,6 +76,7 @@ data class PageEntity(
 data class PageLite(
     val id: Long, val bookId: Long, val position: Int, val imagePath: String, val status: String,
     val engine: String?, val dupOf: Long?, val updatedAt: Long,
+    val basePath: String?, val spreadMode: Int, val cleanOff: Boolean, val note: String?,
 )
 
 data class PageText(val id: Long, val position: Int, val dupOf: Long?, val dupKeep: Boolean, val status: String, val text: String)

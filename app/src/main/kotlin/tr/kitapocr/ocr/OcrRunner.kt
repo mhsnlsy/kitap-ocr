@@ -62,6 +62,9 @@ class Engines(private val ctx: Context, private val store: ModelStore, private v
     @Synchronized fun release() { paddle?.close(); paddle = null; tess?.close(); tess = null }
 }
 
+/** Satır izleme için tespit haritasının uzun kenarı. */
+private const val MAP_SIDE = 1600
+
 class OcrRunner(private val ctx: Context, private val repo: Repository, private val prefs: Prefs, val engines: Engines) {
 
     class Prepared(val rgb: RasterImage, val gray: GrayImage?, val skew: Float, val processedForPaddle: RasterImage)
@@ -136,6 +139,41 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
         if (r.quarters != 0) repo.rotatePage(page.id, r.quarters * 90, manual = false)
     }
 
+    /** Çift sayfayı ayırır, parmağı siler, kıvrık sayfayı düzleştirir. Hep özgün fotoğraftan (ya da ayrılmış yarısından) başlar. */
+    private suspend fun cleanPage(id: Long) {
+        val p = repo.getPage(id) ?: return
+        val isCover = repo.getBook(p.bookId)?.coverPageId == id
+        // elle düzeltilmiş metin iki sayfayı birden kapsar; bölünürse sağ sayfa iki kez çıkardı
+        val maySplit = p.basePath == null && p.spreadMode != 1 && p.correctedText == null && !isCover && (prefs.splitSpread || p.spreadMode == 2)
+        val flat = prefs.flatten && !p.cleanOff; val finger = prefs.removeFinger && !p.cleanOff
+        if (!maySplit && !flat && !finger) { repo.setCleaned(id, null, null); return }
+        val turned = p.rotation % 180 != 0
+        // yatay fotoğraf çift sayfa olabilir: yarılar yeterli çözünürlükte kalsın
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(p.basePath ?: p.originalPath, o)
+        val wide = (if (turned) o.outHeight else o.outWidth) > (if (turned) o.outWidth else o.outHeight) * 0.95f
+        val bmp = repo.sourceBitmap(p, if (maySplit && wide) maxOf(prefs.maxSide, 4000) else prefs.maxSide)
+        var img = BitmapIo.toRaster(bmp); bmp.recycle()
+        var map = engines.paddle().textMap(img, MAP_SIDE)
+        if (maySplit) {
+            val s = tr.kitapocr.core.PagePrep.findSplit(img, map) ?: if (p.spreadMode == 2) tr.kitapocr.core.PagePrep.middle(img) else null
+            if (s != null) {
+                val l = tr.kitapocr.core.PagePrep.half(img, s, right = false); val r = tr.kitapocr.core.PagePrep.half(img, s, right = true)
+                img = l
+                val lb = BitmapIo.toBitmap(l); val rb = BitmapIo.toBitmap(r)
+                val made = try { repo.splitPage(id, lb, rb) } finally { lb.recycle(); rb.recycle() }
+                if (made == null) return
+                map = engines.paddle().textMap(img, MAP_SIDE)
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        val res = tr.kitapocr.core.PagePrep.clean(img, map, flat, finger)
+        val note = if (res.fingerOnText) "Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin."
+            else if (p.spreadMode == 2 && p.basePath == null && p.correctedText != null) "Elle düzeltilmiş sayfa ayrılmaz; önce düzeltmeyi geri alın." else null
+        if (res.image === img) repo.setCleaned(id, null, note)
+        else { val out = BitmapIo.toBitmap(res.image); try { repo.setCleaned(id, out, note) } finally { out.recycle() } }
+    }
+
     /**
      * Sayfayı işler ve sonucu veritabanına yazar. Elle düzeltilmiş metne ve "tekrar değil" kararına DOKUNMAZ.
      * [onReady] sayfa yönü kesinleşip okuma başlamadan hemen önce çağrılır.
@@ -147,6 +185,8 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
             withEngines {
                 repo.mutatePage(pageId) { it.copy(status = PageStatus.RUNNING.name, error = null) }
                 try { autoOrient(before) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                // Temizlik başarısız olursa (ör. bellek) sayfa eldeki görüntüyle yine okunur
+                try { cleanPage(pageId) } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
                 val page = repo.mutatePage(pageId) { it.copy(status = PageStatus.RUNNING.name, error = null) } ?: error("Sayfa silinmiş")
                 onReady?.invoke(page)
                 val prepared = prepare(page)

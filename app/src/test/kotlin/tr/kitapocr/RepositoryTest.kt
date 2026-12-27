@@ -103,6 +103,30 @@ class RepositoryTest {
         assertNull(repo.importImage(book, Uri.fromFile(bad))); assertEquals(1, repo.pageLites(book).size)
     }
 
+    private fun bmp(w: Int, h: Int) = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+
+    /** Çift sayfa: sağ sayfa hemen arkaya girer; yarının silinmesi ortak fotoğrafı silmez; birleştirme özgün hâle döner. */
+    @Test fun spreadSplitDeleteAndMerge() = runBlocking<Unit> {
+        val first = add("önceki"); val id = assertNotNull(repo.importImage(book, Uri.fromFile(jpeg(80, 50)))); val last = add("sonraki")
+        val orig = repo.getPage(id)!!.originalPath; val bytes = File(orig).readBytes()
+        val r = assertNotNull(repo.splitPage(id, bmp(40, 50), bmp(41, 50)))
+        assertEquals(listOf(first, id, r, last), repo.pageLites(book).map { it.id }); assertEquals(listOf(0, 1, 2, 3), repo.pageLites(book).map { it.position })
+        assertEquals(PageStatus.PENDING.name, repo.getPage(r)!!.status); assertNull(repo.splitPage(id, bmp(20, 50), bmp(20, 50)))
+        repo.setCleaned(r, bmp(44, 52), "uyarı"); var p = repo.getPage(r)!!; assertEquals(44 to 52, p.width to p.height); assertEquals("uyarı", p.note); assertTrue(File(p.basePath!!).exists())
+        repo.rotatePage(r, 90); p = repo.getPage(r)!!; assertEquals(50 to 41, p.width to p.height)
+        repo.mergeSpread(r); assertEquals(listOf(first, id, last), repo.pageLites(book).map { it.id })
+        p = repo.getPage(id)!!; assertEquals(80 to 50, p.width to p.height); assertEquals(orig, p.imagePath); assertEquals(1, p.spreadMode); assertNull(p.pairId)
+        val r2 = assertNotNull(repo.splitPage(id, bmp(40, 50), bmp(41, 50))); repo.deletePage(id)
+        assertTrue(bytes.contentEquals(File(orig).readBytes())); assertNull(repo.getPage(r2)!!.pairId); repo.deletePage(r2); assertFalse(File(orig).exists())
+    }
+
+    @Test fun cleanedImageCanBeUndoneAndRetakeReplacesBothHalves() = runBlocking<Unit> {
+        val id = assertNotNull(repo.importImage(book, Uri.fromFile(jpeg(60, 80)))); repo.setCleaned(id, bmp(64, 80), null); val f = repo.getPage(id)!!.imagePath
+        repo.setCleaned(id, null, null); val p = repo.getPage(id)!!; assertEquals(p.originalPath, p.imagePath); assertEquals(60, p.width); assertFalse(File(f).exists())
+        val r = assertNotNull(repo.splitPage(id, bmp(30, 80), bmp(30, 80))); val end = add("son"); val new = add("yeni")
+        repo.replacePage(id, new); assertNull(repo.getPage(r)); assertEquals(listOf(new, end), repo.pageLites(book).map { it.id })
+    }
+
     @Test fun cacheCleanupKeepsFileInUse() {
         val f = CacheGuard.scanFile(ctx).apply { writeBytes(ByteArray(2048)); setLastModified(1000) }
         CacheGuard.trim(ctx, 1024); CacheGuard.clear(ctx); assertTrue(f.exists())

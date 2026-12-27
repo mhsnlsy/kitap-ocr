@@ -23,8 +23,8 @@ data class BookStats(val bookId: Long, val total: Int, val done: Int, val lastAt
 
 @Dao
 interface PageDao {
-    @Query("SELECT id, bookId, position, imagePath, status, engine, dupOf, updatedAt FROM pages WHERE bookId = :bookId ORDER BY position") fun observeByBook(bookId: Long): Flow<List<PageLite>>
-    @Query("SELECT id, bookId, position, imagePath, status, engine, dupOf, updatedAt FROM pages WHERE bookId = :bookId ORDER BY position") suspend fun liteByBook(bookId: Long): List<PageLite>
+    @Query("SELECT id, bookId, position, imagePath, status, engine, dupOf, updatedAt, basePath, spreadMode, cleanOff, note FROM pages WHERE bookId = :bookId ORDER BY position") fun observeByBook(bookId: Long): Flow<List<PageLite>>
+    @Query("SELECT id, bookId, position, imagePath, status, engine, dupOf, updatedAt, basePath, spreadMode, cleanOff, note FROM pages WHERE bookId = :bookId ORDER BY position") suspend fun liteByBook(bookId: Long): List<PageLite>
     @Query("SELECT id, position, dupOf, dupKeep, status, COALESCE(correctedText, ocrText, '') AS text FROM pages WHERE bookId = :bookId ORDER BY position") suspend fun textsByBook(bookId: Long): List<PageText>
     @Query("UPDATE pages SET dupOf = :dupOf WHERE id = :id") suspend fun setDupOf(id: Long, dupOf: Long?)
     @Query("UPDATE pages SET position = :position WHERE id = :id") suspend fun setPosition(id: Long, position: Int)
@@ -32,7 +32,7 @@ interface PageDao {
     @Query("SELECT * FROM pages WHERE bookId = :bookId ORDER BY position") suspend fun listByBook(bookId: Long): List<PageEntity>
     @Query("SELECT * FROM pages WHERE id = :id") suspend fun get(id: Long): PageEntity?
     @Query("SELECT * FROM pages WHERE id = :id") fun observe(id: Long): Flow<PageEntity?>
-    @Query("SELECT id, bookId, position, imagePath, status, engine, dupOf, updatedAt FROM pages ORDER BY updatedAt DESC LIMIT :n") fun observeRecent(n: Int): Flow<List<PageLite>>
+    @Query("SELECT id, bookId, position, imagePath, status, engine, dupOf, updatedAt, basePath, spreadMode, cleanOff, note FROM pages ORDER BY updatedAt DESC LIMIT :n") fun observeRecent(n: Int): Flow<List<PageLite>>
     @Query("SELECT bookId, COUNT(*) AS total, SUM(CASE WHEN status = 'DONE' THEN 1 ELSE 0 END) AS done, MAX(updatedAt) AS lastAt FROM pages GROUP BY bookId")
     fun observeStats(): Flow<List<BookStats>>
     @Query("SELECT COALESCE(MAX(position), -1) FROM pages WHERE bookId = :bookId") suspend fun maxPosition(bookId: Long): Int
@@ -41,6 +41,7 @@ interface PageDao {
     @Query("SELECT COUNT(*) FROM pages WHERE bookId = :bookId AND status IN ('PENDING','RUNNING')") suspend fun pendingCount(bookId: Long): Int
     @Query("SELECT DISTINCT bookId FROM pages WHERE status IN ('PENDING','RUNNING')") suspend fun booksWithPending(): List<Long>
     @Query("UPDATE pages SET status = 'PENDING' WHERE status = 'RUNNING'") suspend fun resetRunning()
+    @Query("SELECT COUNT(*) FROM pages WHERE originalPath = :path") suspend fun countByOriginal(path: String): Int
     @Insert suspend fun insert(p: PageEntity): Long
     @Update suspend fun update(p: PageEntity)
     @Delete suspend fun delete(p: PageEntity)
@@ -48,9 +49,19 @@ interface PageDao {
     @Query("UPDATE pages SET status = 'PENDING', error = NULL WHERE bookId = :bookId AND status != 'DONE'") suspend fun requeueNotDone(bookId: Long)
 }
 
-@Database(entities = [BookEntity::class, PageEntity::class], version = 4, exportSchema = false)
+@Database(entities = [BookEntity::class, PageEntity::class], version = 5, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     companion object {
+        val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pages ADD COLUMN basePath TEXT")
+                db.execSQL("ALTER TABLE pages ADD COLUMN pairId INTEGER")
+                db.execSQL("ALTER TABLE pages ADD COLUMN splitRotation INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE pages ADD COLUMN spreadMode INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE pages ADD COLUMN cleanOff INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE pages ADD COLUMN note TEXT")
+            }
+        }
         val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE pages ADD COLUMN dupKeep INTEGER NOT NULL DEFAULT 0")
@@ -59,7 +70,7 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("UPDATE pages SET dupOf = NULL WHERE dupOf IS NOT NULL AND dupOf NOT IN (SELECT id FROM pages)")
             }
         }
-        val MIGRATIONS get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        val MIGRATIONS get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
         val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE pages ADD COLUMN dupOf INTEGER")

@@ -87,6 +87,9 @@ fun SettingsScreen(c: AppContainer, nav: NavController, onTheme: (Int) -> Unit) 
             HorizontalDivider()
             Text("Görüntü ön işleme (yalnızca türev kopya; orijinal korunur)", style = MaterialTheme.typography.titleMedium)
             Toggle("Otomatik sayfa yönü", "Yan/ters çekilmiş sayfayı OCR ile algılayıp döndürür (orijinal korunur)", p.autoOrient) { p.autoOrient = it }
+            Toggle("Kıvrık sayfayı düzleştir", "Ciltte bükülen satırları düz hâle getirir", p.flatten) { p.flatten = it }
+            Toggle("Çift sayfayı ayır", "Yan yana iki sayfayı sol ve sağ olarak böler", p.splitSpread) { p.splitSpread = it }
+            Toggle("Parmağı sil", "Kenardan giren parmağı kâğıt rengiyle kapatır; altındaki yazı geri gelmez", p.removeFinger) { p.removeFinger = it }
             Toggle("Sayfa numaralarını yok say", "Sayfanın üst/alt şeridindeki tek başına sayıları metne almaz", p.stripPageNumbers) { p.stripPageNumbers = it }
             Toggle("Eğiklik düzeltme", "Sayfa açısını tahmin edip düzeltir", p.preDeskew) { p.preDeskew = it }
             Toggle("Gri tonlama", "", p.preGray) { p.preGray = it }

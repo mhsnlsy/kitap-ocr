@@ -78,6 +78,7 @@ fun PageScreen(c: AppContainer, nav: NavController, pageId: Long) {
             Text("Durum: ${statusLabel(p.status)} · motor: ${p.engine ?: "—"} · ${p.wordCount} kelime · ort. güven %${(p.meanConf * 100).toInt()} · ${p.durationMs} ms · düşük güvenli kelime: $lowCount",
                 style = MaterialTheme.typography.bodySmall)
             p.error?.let { Text("Hata: $it", color = MaterialTheme.colorScheme.error) }
+            p.note?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             progress?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth()) }
             err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 

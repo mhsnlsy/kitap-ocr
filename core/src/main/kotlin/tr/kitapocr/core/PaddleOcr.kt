@@ -138,11 +138,12 @@ class PaddleOcr(
 
     // ---------------------------------------------------------------- tespit (DB)
 
-    fun detect(img: RasterImage): List<RotBox> {
+    /** Metin olasılık haritası; satırların gerçek (kıvrık) gidişi bundan izlenir. */
+    fun textMap(img: RasterImage, maxSide: Int = detMaxSide): TextMap {
         var scale = 1f
         val minS = min(img.width, img.height); val maxS = max(img.width, img.height)
         if (minS < detMinSide) scale = detMinSide.toFloat() / minS
-        if (maxS * scale > detMaxSide) scale = detMaxSide.toFloat() / maxS
+        if (maxS * scale > maxSide) scale = maxSide.toFloat() / maxS
         val rw = max(32, ((img.width * scale) / 32f).roundToInt() * 32)
         val rh = max(32, ((img.height * scale) / 32f).roundToInt() * 32)
         val small = img.resize(rw, rh)
@@ -161,6 +162,13 @@ class PaddleOcr(
                 for (y in 0 until rh) System.arraycopy(arr[0][0][y], 0, prob, y * rw, rw)
             }
         }
+        return TextMap(rw, rh, prob)
+    }
+
+    fun detect(img: RasterImage): List<RotBox> {
+        val map = textMap(img)
+        val rw = map.width; val rh = map.height; val prob = map.prob
+        val plane = rw * rh
         val bin = BooleanArray(plane) { prob[it] > detThresh }
         val dil = BooleanArray(plane)
         for (y in 0 until rh) for (x in 0 until rw) if (bin[y * rw + x]) {

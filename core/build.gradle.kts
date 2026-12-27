@@ -16,6 +16,8 @@ tasks.test {
     useJUnit()
     maxHeapSize = "2g"
     systemProperty("kitapocr.models", System.getenv("KITAPOCR_MODELS") ?: "")
+    systemProperty("kitapocr.spread", System.getenv("KITAPOCR_SPREAD") ?: "")
+    systemProperty("kitapocr.tess", System.getenv("KITAPOCR_TESS") ?: "")
     systemProperty("kitapocr.out", System.getenv("KITAPOCR_OUT") ?: "")
     systemProperty("kitapocr.pages", System.getenv("KITAPOCR_PAGES") ?: "")
     testLogging { showStandardStreams = true }

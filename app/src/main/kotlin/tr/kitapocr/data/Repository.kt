@@ -95,15 +95,20 @@ class Repository(private val ctx: Context, private val db: AppDatabase) {
                 .map { DupLinks.Page(it.id, it.position, it.dupOf, it.dupKeep, it.status == PageStatus.DONE.name, it.text) }
             DupLinks.afterDelete(id, rest).forEach { (pid, d) -> db.pages().setDupOf(pid, d) }
             db.pages().delete(p)
+            p.pairId?.let { o -> db.pages().get(o)?.let { q -> if (q.pairId == p.id) db.pages().update(q.copy(pairId = null)) } }
             db.pages().liteByBook(p.bookId).forEachIndexed { i, q -> if (q.position != i) db.pages().setPosition(q.id, i) }
             db.books().get(p.bookId)?.let { if (it.coverPageId == id) db.books().update(it.copy(coverPageId = null)) }
             p
         } ?: return@withContext
-        setOf(p.originalPath, p.imagePath, p.processedPath).filterNotNull().forEach { File(it).delete() }
+        // çift sayfanın öteki yarısı aynı özgün fotoğrafı kullanıyor olabilir
+        val shared = db.pages().countByOriginal(p.originalPath) > 0
+        setOf(p.originalPath, p.imagePath, p.basePath, p.processedPath).filterNotNull().filter { !shared || it != p.originalPath }.forEach { File(it).delete() }
     }
 
     /** Yeniden taranan sayfa: [newId] eski sayfanın yerine geçer, eski sayfa silinir. */
     suspend fun replacePage(oldId: Long, newId: Long) {
+        // çift sayfa yeniden taranınca iki yarı birden değişir
+        db.pages().get(oldId)?.pairId?.let { deletePage(it) }
         db.withTransaction {
             val old = db.pages().get(oldId) ?: return@withTransaction
             val order = db.pages().liteByBook(old.bookId).map { it.id }.filter { it != newId }.toMutableList()
@@ -205,14 +210,15 @@ class Repository(private val ctx: Context, private val db: AppDatabase) {
     private suspend fun applyRotation(id: Long, deg: Int, manual: Boolean) {
         val p = db.pages().get(id) ?: return
         val total = ((p.rotation + deg) % 360 + 360) % 360
+        val base = p.basePath ?: p.originalPath
         val path: String; val w: Int; val h: Int
-        if (total == 0 && exifDegrees(p.originalPath) == 0) {
+        if (total == 0 && (p.basePath != null || exifDegrees(p.originalPath) == 0)) {
             val opt = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(p.originalPath, opt)
-            path = p.originalPath; w = opt.outWidth; h = opt.outHeight
+            BitmapFactory.decodeFile(base, opt)
+            path = base; w = opt.outWidth; h = opt.outHeight
         } else {
             // çok büyük fotoğraf (50–108 MP) belleği taşırmasın
-            val src = BitmapIo.decodeSampled(p.originalPath, 5000)
+            val src = BitmapIo.decodeSampled(base, 5000)
             val rot = if (total == 0) src else Bitmap.createBitmap(src, 0, 0, src.width, src.height, Matrix().apply { postRotate(total.toFloat()) }, true)
             if (rot !== src) src.recycle()
             val out = File(derivedDir(p.bookId), "rot_${p.id}_${total}_${System.nanoTime()}.jpg")
@@ -222,8 +228,71 @@ class Repository(private val ctx: Context, private val db: AppDatabase) {
         val old = p.imagePath
         mutatePage(id) { it.copy(rotation = total, imagePath = path, width = w, height = h, orientFixed = it.orientFixed || manual,
             status = PageStatus.PENDING.name, error = null, ocrJson = null, ocrText = null, wordCount = 0) }
-        if (old != p.originalPath && old != path) File(old).delete()
+        if (old != p.originalPath && old != p.basePath && old != path) File(old).delete()
     }
+
+    /** Sayfanın düzleştirme/parmak silme öncesi görüntüsü (döndürülmüş), bellekte. */
+    suspend fun sourceBitmap(p: PageEntity, maxSide: Int): Bitmap = withContext(Dispatchers.IO) {
+        val src = BitmapIo.decodeSampled(p.basePath ?: p.originalPath, maxSide)
+        if (p.rotation == 0) return@withContext src
+        Bitmap.createBitmap(src, 0, 0, src.width, src.height, Matrix().apply { postRotate(p.rotation.toFloat()) }, true).also { if (it !== src) src.recycle() }
+    }
+
+    private fun saveJpeg(bookId: Long, name: String, bmp: Bitmap): File =
+        File(derivedDir(bookId), "${name}_${System.nanoTime()}.jpg").also { f -> FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) } }
+
+    /** Temizlenmiş türev görüntü ([bmp] null ise temizlenecek bir şey yoktu: döndürülmüş kaynak kullanılır). */
+    suspend fun setCleaned(id: Long, bmp: Bitmap?, note: String?): PageEntity? = withContext(Dispatchers.IO) {
+        val p = db.pages().get(id) ?: return@withContext null
+        if (bmp == null) {
+            if (File(p.imagePath).name.startsWith("flat_")) applyRotation(id, 0, manual = false)
+            return@withContext mutatePage(id) { it.copy(note = note) }
+        }
+        val f = saveJpeg(p.bookId, "flat_$id", bmp)
+        val r = mutatePage(id) { cur ->
+            // bu arada döndürüldüyse eski yönde hazırlanan görüntü yazılmaz
+            if (cur.rotation != p.rotation || cur.basePath != p.basePath) cur else cur.copy(imagePath = f.path, width = bmp.width, height = bmp.height, note = note)
+        }
+        if (r?.imagePath != f.path) f.delete()
+        else if (p.imagePath != p.originalPath && p.imagePath != p.basePath) File(p.imagePath).delete()
+        r
+    }
+
+    /** Çift sayfayı ikiye böler: [id] sol sayfa olur, sağ sayfa hemen arkasına OCR bekleyen yeni sayfa olarak girer. */
+    suspend fun splitPage(id: Long, left: Bitmap, right: Bitmap): Long? = withContext(Dispatchers.IO) {
+        val p0 = db.pages().get(id) ?: return@withContext null
+        val lf = saveJpeg(p0.bookId, "sol_$id", left); val rf = saveJpeg(p0.bookId, "sag_$id", right)
+        val nid = db.withTransaction {
+            val p = db.pages().get(id)?.takeIf { it.basePath == null && it.rotation == p0.rotation } ?: return@withTransaction null
+            val order = db.pages().liteByBook(p.bookId).map { it.id }.toMutableList()
+            val now = System.currentTimeMillis()
+            val n = db.pages().insert(PageEntity(bookId = p.bookId, position = p.position + 1, originalPath = p.originalPath, imagePath = rf.path, basePath = rf.path,
+                width = right.width, height = right.height, pairId = id, splitRotation = p.rotation, spreadMode = p.spreadMode, orientFixed = true, dupKeep = p.dupKeep))
+            db.pages().update(p.copy(imagePath = lf.path, basePath = lf.path, width = left.width, height = left.height, pairId = n, splitRotation = p.rotation, rotation = 0, orientFixed = true, updatedAt = now))
+            order.add(order.indexOf(id) + 1, n)
+            order.forEachIndexed { i, q -> db.pages().setPosition(q, i) }
+            n
+        }
+        if (nid == null) { lf.delete(); rf.delete() } else if (p0.imagePath != p0.originalPath) File(p0.imagePath).delete()
+        nid
+    }
+
+    /** "Çift sayfa değil": iki yarıyı tek sayfaya geri birleştirir; bir daha ayrılmaz. */
+    suspend fun mergeSpread(id: Long) = withContext(Dispatchers.IO) {
+        val p = db.pages().get(id) ?: return@withContext
+        if (p.basePath == null) { mutatePage(id) { it.copy(spreadMode = 1) }; return@withContext }
+        val other = p.pairId?.let { db.pages().get(it) }
+        val keep = if (other != null && other.position < p.position) other else p
+        if (other != null) deletePage(if (keep.id == p.id) other.id else p.id)
+        val files = listOfNotNull(keep.basePath, keep.imagePath).toSet()
+        mutatePage(keep.id) { it.copy(basePath = null, pairId = null, imagePath = it.originalPath, rotation = it.splitRotation, spreadMode = 1, note = null) }
+        applyRotation(keep.id, 0, manual = false)
+        files.filter { it != keep.originalPath }.forEach { File(it).delete() }
+    }
+
+    /** Otomatik algılanmayan çift sayfayı kullanıcı isteğiyle ayırmak üzere sıraya alır. */
+    suspend fun forceSpread(id: Long) = mutatePage(id) { it.copy(spreadMode = 2, status = PageStatus.PENDING.name, error = null) }
+    suspend fun setCleanOff(id: Long, off: Boolean) = mutatePage(id) { it.copy(cleanOff = off, status = PageStatus.PENDING.name, error = null) }
 
     suspend fun requeuePage(id: Long) = mutatePage(id) { it.copy(status = PageStatus.PENDING.name, error = null) }
     suspend fun requeueAll(bookId: Long) = db.pages().requeueAll(bookId)

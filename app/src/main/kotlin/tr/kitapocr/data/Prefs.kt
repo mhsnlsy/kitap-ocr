@@ -29,6 +29,9 @@ class Prefs(context: Context) {
     /** Düşük güven işareti. Motor güveni doğruluk değildir; doğru okunan sözcükler de 0,6–0,85 alabilir. */
     var lowConf: Float get() = sp.getFloat("lowConf", 0.6f); set(v) = sp.edit { putFloat("lowConf", v) }
     var autoOrient: Boolean get() = sp.getBoolean("autoOrient", true); set(v) = sp.edit { putBoolean("autoOrient", v) }
+    var splitSpread: Boolean get() = sp.getBoolean("splitSpread", true); set(v) = sp.edit { putBoolean("splitSpread", v) }
+    var flatten: Boolean get() = sp.getBoolean("flatten", true); set(v) = sp.edit { putBoolean("flatten", v) }
+    var removeFinger: Boolean get() = sp.getBoolean("removeFinger", true); set(v) = sp.edit { putBoolean("removeFinger", v) }
     var stripPageNumbers: Boolean get() = sp.getBoolean("stripPageNumbers", true); set(v) = sp.edit { putBoolean("stripPageNumbers", v) }
     var dark: Int get() = sp.getInt("dark", 0); set(v) = sp.edit { putInt("dark", v) } // 0 sistem, 1 açık, 2 koyu (AMOLED)
 

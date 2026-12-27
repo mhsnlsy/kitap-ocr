@@ -18,13 +18,28 @@ object HybridMerge {
 
     private fun box(ws: List<WordBox>) = Box(ws.minOf { it.x }, ws.minOf { it.y }, ws.maxOf { it.x + it.w }, ws.maxOf { it.y + it.h })
 
+    /**
+     * Cilt gölgesi, masa deseni ve sayfa kenarı Tesseract'ta "—", ":" ya da anlamsız hecelere dönüşür. Metin tespit modelinin
+     * o yerde hiç yazı görmediği kelime, güveni yüksek gerçek bir sözcük değilse atılır. Satır başındaki konuşma çizgisi korunur.
+     */
+    private fun isShadow(w: WordBox, boxes: List<Box>, asp: Float): Boolean {
+        val cx = w.x + w.w / 2; val cy = w.y + w.h / 2; val word = w.text.count { it.isLetterOrDigit() }
+        val near = boxes.filter { b -> val h = b.y1 - b.y0; cy in b.y0 - h * 0.4f..b.y1 + h * 0.4f }
+        if (near.any { b -> val m = (b.y1 - b.y0) / asp * 0.35f; cx in b.x0 - m..b.x1 + m }) return false
+        if (word == 0) return !(w.conf >= 0.6f && w.text.any { it in "-–—•" } && near.any { b -> val g = (b.x0 - (w.x + w.w)) * asp / (b.y1 - b.y0); g in 0f..1.6f })
+        return w.conf < 0.8f || word < 3 && w.conf < 0.92f
+    }
+
     fun merge(tess: OcrPageResult, paddle: OcrPageResult, durationMs: Long = tess.durationMs + paddle.durationMs): OcrPageResult {
         val paddleLines = lines(paddle.words)
         val paddleBoxes = paddleLines.map { box(it) }
         val paddleConf = paddleLines.map { l -> l.map { it.conf }.average().toFloat() }
 
         // 1) Tesseract'ın düşük güvenli kelimesi, daha güvenli bir Paddle satırının içindeyse Tesseract kelimesini at
+        val asp = tess.imageWidth.toFloat() / tess.imageHeight
+        val enough = paddle.words.size >= 15
         val keptTess = tess.words.filter { w ->
+            if (enough && isShadow(w, paddleBoxes, asp)) return@filter false
             if (w.conf >= 0.6f) return@filter true
             val cx = w.x + w.w / 2; val cy = w.y + w.h / 2
             val idx = paddleBoxes.indexOfFirst { it.contains(cx, cy) }
