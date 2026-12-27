@@ -12,7 +12,18 @@ enum Renk {
 }
 
 struct KokGorunum: View {
-    var body: some View { NavigationView { Kitaplik() }.navigationViewStyle(.stack) }
+    @EnvironmentObject var depo: Depo
+    var body: some View {
+        if let e = Ornek.ekran, let k = depo.kitaplar.first {
+            switch e {
+            case "sayfa": NavigationView { SayfaGorunumu(kitap: k.id, sayfa: k.sayfalar[0].id) }.navigationViewStyle(.stack)
+            case "tara": TaramaGorunumu(kitap: k.id)
+            case "ayar": AyarGorunumu()
+            case "kunye": Kunye(kitap: k)
+            default: NavigationView { KitapGorunumu(id: k.id) }.navigationViewStyle(.stack)
+            }
+        } else { NavigationView { Kitaplik() }.navigationViewStyle(.stack) }
+    }
 }
 
 struct Resim: View {
@@ -54,7 +65,6 @@ struct Kitaplik: View {
         }
         .sheet(isPresented: $yeni) { Kunye(kitap: nil) { ac = $0 } }
         .sheet(isPresented: $ayar) { AyarGorunumu() }
-        .onAppear { if ProcessInfo.processInfo.arguments.contains("-kitap"), ac == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { ac = depo.kitaplar.first?.id } } }
     }
     private func satir(_ k: Kitap) -> some View {
         HStack(spacing: 14) {

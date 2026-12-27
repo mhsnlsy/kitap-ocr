@@ -27,7 +27,7 @@ internal class Footnotes {
         private fun toSup(n: Int) = n.toString().map { SUP[it - '0'] }.joinToString("")
         private val supLabel = Regex("^([$SUP]{1,3})[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\"“«(\\[]*(.*)$")
         private val numLabel = Regex("^([0-9]{1,3})(?![0-9])[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\"“«(\\[]*(.*)$")
-        private val badLabel = Regex("^[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\\s\"“«(\\[–—-]{1,2}\\s+(\\p{L}.*)$")
+        private val badLabel = Regex("^[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\\s\"“«(\\[\\-\u2013\u2014]{1,2}\\s+(\\p{L}.*)$")
     }
 
     private fun charW(l: BookCompiler.Line) = if (l.text.length < 12) 0f else (l.x1 - l.x0) / l.text.length

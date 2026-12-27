@@ -68,7 +68,7 @@ final class Motor: ObservableObject {
             var kimlikler = [sid]
             do {
                 try autoreleasepool {
-                    let m = try self.motor()
+                    let m = try self.motor(); let t0 = CACurrentMediaTime()
                     let yatay = (Goruntu.oku(kaynak, kenar: 64)).map { $0.width > $0.height } ?? false
                     guard let g = Goruntu.oku(kaynak, kenar: ayir != 1 && yatay ? 3800 : 2800), var ham = Goruntu.ham(g, m) else { throw Hata.goruntu }
                     if s.ceyrek != 0 { ham = IosCore.shared.rotated(img: ham, quarters: Int32(s.ceyrek)) }
@@ -100,6 +100,7 @@ final class Motor: ObservableObject {
                         hazir?(resimler)
                     }
                     if silindi { throw Hata.silindi }
+                    let t1 = CACurrentMediaTime(); defer { print("SURE hazırlık=\(String(format: "%.1f", t1 - t0)) okuma=\(String(format: "%.1f", CACurrentMediaTime() - t1)) sayfa=\(h.images.count) motor=\(mod)") }
                     for (i, r) in h.images.enumerated() {
                         let id = kimlikler[i], n = Float(h.images.count)
                         let c = try m.recognize(img: r, mode: mod, stripNumbers: numara, onProgress: { p in DispatchQueue.main.async { ilerleme?((Float(i) + p.floatValue) / n) } },

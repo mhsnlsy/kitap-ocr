@@ -36,7 +36,7 @@ class OrtakTest {
         k("^(?:([0-9]{1,4})\\b\\W*(.*\\p{L}.*)|(.*\\p{L}.*?)\\W*\\b([0-9]{1,4}))$", "12 İşgal Yılları" to "12 İşgal Yılları", "Şehir ğ 45" to "Şehir ğ 45")
         k("^([\u00B9\u00B2]{1,3})[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\"“«(\\[]*(.*)$", "\u00B2 Bkz." to "\u00B2 Bkz.")
         k("^([0-9]{1,3})(?![0-9])[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\"“«(\\[]*(.*)$", "12. Bkz. s. 4" to "12. Bkz. s. 4")
-        k("^[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\\s\"“«(\\[–—-]{1,2}\\s+(\\p{L}.*)$", "* Çeviren" to "* Çeviren", "— Evet" to null)
+        k("^[^\\p{L}0-9\u00B2\u00B3\u00B9\u2070-\u2079\\s\"“«(\\[\\-\u2013\u2014]{1,2}\\s+(\\p{L}.*)$", "* Çeviren" to "* Çeviren", "— Evet" to null)
         k("(?<=\\p{L}[.,;:!?…\"”»)\\]'’]{0,3})2(?![0-9\\p{L}])", "kağıt.2 son" to "2", "a.25" to null)
         k("(?<=[12][0-9]{3}[.,;:)])3(?![0-9\\p{L}])", "1919.3" to "3")
         k("(?<=\\p{L}[.,;:]?)['’”\"/°*?](?=\\s|$)", "yıl.* son" to "*")
@@ -44,6 +44,7 @@ class OrtakTest {
         k("\\p{L}{3,}|[0-9]{2,}", "ığü 12" to "ığü"); k("[0-9]+|\\b[IVXL]+\\b", "ŞII II" to "II", "İşgal XIV" to "XIV")
         k("^[0-9]{1,4}\\s*[\\u2022\\u00B7|\\u25A0\\u25AA\\u25CF*]\\s*\\p{L}.*$", "12 • İstanbul" to "12 • İstanbul")
         k("^(?:birinci|on(?: \\w+)?) (?:bolum|kisim)(?: .*)?$", "on ucuncu bolum giris" to "on ucuncu bolum giris")
+        k("[-–— ]*[0-9]{1,4}[-–— ]*", "— 12 —" to "— 12 —"); k("([0-9])[-\\u2013][ \\t]*\\r?\\n[ \\t]*([0-9])", "12-\n15" to "2-\n1")
         for (f in listOf({ Footnotes.toString() }, { BookCompiler.toString() }, { Dehyphenate.toString() }, { PageNumbers.toString() }, { RunningHeaders.toString() }, { TextSimilarity.toString() }, { Consensus.toString() }))
             try { f() } catch (e: Throwable) { var c: Throwable? = e; while (c != null) { bad += "sınıf: $c"; c = c.cause } }
         assertTrue(bad.isEmpty(), bad.joinToString("\n"))

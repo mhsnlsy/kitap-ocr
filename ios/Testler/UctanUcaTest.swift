@@ -28,6 +28,14 @@ final class UctanUcaTest: XCTestCase {
         if let y = ProcessInfo.processInfo.environment["CIKTI"] { try e.write(to: URL(fileURLWithPath: y + "/ios.epub")); try p.write(to: URL(fileURLWithPath: y + "/ios.pdf")); try m.write(to: URL(fileURLWithPath: y + "/ios.txt")) }
     }
 
+    /// "Hızlı" seçeneği: tek motor da kabul edilir doğrulukta olmalı.
+    func testHizli() throws {
+        Ayarlar.kur(); UserDefaults.standard.set(1, forKey: "motor"); defer { UserDefaults.standard.removeObject(forKey: "motor") }
+        let k = Kitap(ad: "Hız"); Depo.ortak.ekle(k); defer { Depo.ortak.sil(k.id) }
+        for a in ["sayfa01", "kivrik1"] { let s = try XCTUnwrap(Depo.ortak.sayfaEkle(k.id, Data(contentsOf: yol(a + ".jpg")))); _ = try oku(k.id, s)
+            let c = cer(try String(contentsOf: yol(a + ".txt"), encoding: .utf8), Depo.ortak.sayfa(k.id, s)!.metin); print("SONUC hızlı \(a) CER=\(String(format: "%.4f", c))"); XCTAssertLessThan(c, 0.02) }
+    }
+
     /// Çift sayfa birleştirme, silme ve yeniden açma sırasında dosyalar tutarlı kalır.
     func testDepo() throws {
         Ayarlar.kur(); let d = Depo.ortak, k = Kitap(ad: "Depo"); d.ekle(k); defer { d.sil(k.id) }

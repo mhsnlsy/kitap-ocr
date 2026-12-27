@@ -26,12 +26,21 @@ jobs:
           D=$(xcrun simctl create kucuk com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation $(xcrun simctl list runtimes -j | python3 -c "import json,sys;print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['isAvailable'] and r['platform']=='iOS'][-1])"))
           echo "D=$D" >> $GITHUB_ENV; xcrun simctl boot $D
           set -o pipefail
-          TEST_RUNNER_CIKTI=$PWD/cikti xcodebuild test -project ios/KitapOCR.xcodeproj -scheme KitapOCR -destination "id=$D" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO 2>&1 | tee xc.log | grep -E "error:|warning: .*Uygulama|SONUC|METIN|Test Case|TEST |ORT|ld: |Undefined|XCTAssert" | grep -v "^ld: warning" | sort -u | head -80 || { tail -60 xc.log | cut -c1-600; exit 1; }
+          TEST_RUNNER_CIKTI=$PWD/cikti xcodebuild test -project ios/KitapOCR.xcodeproj -scheme KitapOCR -destination "id=$D" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO 2>&1 | tee xc.log | grep -E "error:|warning: .*Uygulama|SONUC|SURE|METIN|Test Case|TEST |ORT|ld: |Undefined|XCTAssert" | grep -v "^ld: warning" | sort -u | head -80 || { tail -60 xc.log | cut -c1-600; exit 1; }
       - name: Ekran
+        timeout-minutes: 8
         run: |
-          APP=$(find dd/Build/Products -name "KitapOCR.app" | head -1); xcrun simctl install $D "$APP"; mkdir -p o; cp ios/Testler/ornek/{sayfa01,cift1,sayfa02}.jpg o/
-          xcrun simctl launch $D dev.muhsinulusoy.kitapocr; sleep 6; xcrun simctl io $D screenshot --type=jpeg cikti/1-bos.jpg
-          xcrun simctl terminate $D dev.muhsinulusoy.kitapocr; SIMCTL_CHILD_ORNEK_KLASOR=$PWD/o xcrun simctl launch $D dev.muhsinulusoy.kitapocr -ornek -kitap; sleep 60; xcrun simctl io $D screenshot --type=jpeg cikti/2-kitap.jpg
+          B=dev.muhsinulusoy.kitapocr; APP=$(find dd/Build/Products -name "KitapOCR.app" | head -1); xcrun simctl install $D "$APP"; mkdir -p o; cp ios/Testler/ornek/{sayfa01,sayfa02,cift1,kivrik1}.jpg o/
+          export SIMCTL_CHILD_ORNEK_KLASOR=$PWD/o SIMCTL_CHILD_ORNEK_FOTO=$PWD/o/cift1.jpg
+          cek() { xcrun simctl io $D screenshot --type=png cikti/$1.png; }
+          xcrun simctl launch $D $B; sleep 5; cek 1-bos; xcrun simctl terminate $D $B
+          xcrun simctl launch $D $B -ornek -ekran kitap; sleep 55; cek 2-kitap; xcrun simctl terminate $D $B
+          xcrun simctl launch $D $B; sleep 5; cek 3-kitaplik; xcrun simctl terminate $D $B
+          for e in sayfa ayar kunye; do xcrun simctl launch $D $B -ekran $e; sleep 5; cek 4-$e; xcrun simctl terminate $D $B; done
+          xcrun simctl launch $D $B -ekran tara; sleep 9; cek 5-tara-okuyor; sleep 25; cek 6-tara-sonuc
+      - name: Kayda yaz
+        run: |
+          cd cikti; for f in *.png; do sips -Z 900 -s format jpeg -s formatOptions 45 $f --out ${f%.png}.jpg >/dev/null; done; rm -f *.png; zip -q9 ../c.zip *; cd ..; ls -la c.zip; echo "@@BAS"; base64 -b 180 -i c.zip; echo "@@SON"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: cikti, path: "cikti\nxc.log" }

@@ -15,6 +15,7 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
     private var cekildi: ((Data?) -> Void)?
 
     func ac(barkodlu: Bool = false) {
+        if Ornek.sahteFoto != nil { return }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: kur(barkodlu)
         case .notDetermined: AVCaptureDevice.requestAccess(for: .video) { v in DispatchQueue.main.async { v ? self.kur(barkodlu) : self.izinYok() } }
@@ -45,6 +46,7 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
     private var cekilen: KotlinFloatArray?
 
     func cek(_ f: @escaping (Data?) -> Void) {
+        if let s = Ornek.sahteFoto { f(s); return }
         kare.async { self.izle = false; self.cekilen = self.son }
         kuyruk.async { guard self.oturum.isRunning else { DispatchQueue.main.async { f(nil) }; return }
             self.cekildi = f; let s = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg]); s.isHighResolutionPhotoEnabled = true; s.flashMode = .off
@@ -143,7 +145,7 @@ struct TaramaGorunumu: View {
                 } else { Button { cek() } label: { Text("Şimdi çek").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.borderedProminent).disabled(asama != .bekliyor || kamera.sorun != nil) }
             }.padding(16)
         }.background(Color.black.ignoresSafeArea()).foregroundColor(.white).environment(\.colorScheme, .dark).tint(Renk.kiremit)
-        .onAppear { Motor.ortak.durdur(); UIApplication.shared.isIdleTimerDisabled = true; kamera.hazir = { if asama == .bekliyor { cek() } }; kamera.ac(); kamera.bekle(ayni: true) }
+        .onAppear { Motor.ortak.durdur(); UIApplication.shared.isIdleTimerDisabled = true; kamera.hazir = { if asama == .bekliyor { cek() } }; kamera.ac(); kamera.bekle(ayni: true); if Ornek.sahteFoto != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { cek() } } }
         .onDisappear { kamera.isik(false); kamera.kapat(); UIApplication.shared.isIdleTimerDisabled = false }
         .onChange(of: evre) { if $0 == .active { kamera.ac() } }
     }
