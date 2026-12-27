@@ -24,6 +24,7 @@ private val LICENSES = listOf(
     "Leptonica 1.84.1" to "BSD 2-Clause — http://www.leptonica.org",
     "tessdata_best / tessdata_fast (tur)" to "Apache License 2.0 — https://github.com/tesseract-ocr/tessdata_best",
     "PaddleOCR PP-OCRv6 modelleri (RapidOCR ONNX dönüşümü)" to "Apache License 2.0 — https://github.com/PaddlePaddle/PaddleOCR , https://github.com/RapidAI/RapidOCR",
+    "ZXing core 3.5.3 (barkod/ISBN okuma)" to "Apache License 2.0 — https://github.com/zxing/zxing",
     "ONNX Runtime" to "MIT License — https://github.com/microsoft/onnxruntime",
     "AndroidX (Compose, Room, WorkManager, Navigation, ExifInterface, Core)" to "Apache License 2.0 — https://developer.android.com/jetpack",
     "Material 3" to "Apache License 2.0",

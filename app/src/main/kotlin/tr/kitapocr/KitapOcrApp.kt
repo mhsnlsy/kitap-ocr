@@ -23,7 +23,7 @@ import tr.kitapocr.ocr.OcrRunner
 import tr.kitapocr.work.OcrWorker
 
 class AppContainer(private val ctx: Context) {
-    val db: AppDatabase = Room.databaseBuilder(ctx, AppDatabase::class.java, "kitapocr.db").build()
+    val db: AppDatabase = Room.databaseBuilder(ctx, AppDatabase::class.java, "kitapocr.db").addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3).build()
     val repo = Repository(ctx, db)
     val prefs = Prefs(ctx)
     val store = ModelStore(ctx)
@@ -54,8 +54,10 @@ class AppContainer(private val ctx: Context) {
         for ((i, u) in uris.withIndex()) {
             val mime = ctx.contentResolver.getType(u).orEmpty()
             progress("Aktarılıyor ${i + 1}/${uris.size}")
-            if (mime.contains("pdf")) n += repo.importPdf(bookId, u) { a, b -> progress("PDF sayfası $a/$b") }
-            else if (repo.importImage(bookId, u) != null) n++
+            runCatching {
+                if (mime.contains("pdf")) n += repo.importPdf(bookId, u) { a, b -> progress("PDF sayfası $a/$b") }
+                else if (repo.importImage(bookId, u) != null) n++
+            }
         }
         return n
     }
@@ -84,5 +86,6 @@ class KitapOcrApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.resumeOnLaunch()
+        container.appScope.launch { tr.kitapocr.data.CacheGuard.trim(this@KitapOcrApp) }
     }
 }

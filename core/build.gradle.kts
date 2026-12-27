@@ -6,6 +6,7 @@ java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaV
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
     api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("com.google.zxing:core:3.5.3")
     // Çalışma zamanında Android'de onnxruntime-android sağlar; JVM testlerinde masaüstü sürümü kullanılır.
     compileOnly("com.microsoft.onnxruntime:onnxruntime:1.20.0")
     testImplementation("com.microsoft.onnxruntime:onnxruntime:1.20.0")

@@ -1,0 +1,144 @@
+package tr.kitapocr.core
+
+import java.util.zip.GZIPInputStream
+
+/**
+ * Türkçe sözcük sözlüğü (Tesseract "tur" LSTM sözcük listesinden, ~430 bin çekimli biçim; Apache-2.0).
+ * Bellekte yalnızca 64 bit özetleri tutulur (~3,5 MB).
+ */
+object Lexicon {
+    private class Data(val all: LongArray, val degraded: LongArray)
+
+    private val data: Data? by lazy {
+        runCatching {
+            val st = Lexicon::class.java.getResourceAsStream("/tr_words.txt.gz") ?: return@runCatching null
+            val words = ArrayList<String>(440_000)
+            GZIPInputStream(st).bufferedReader(Charsets.UTF_8).useLines { seq -> seq.forEach { w -> if (w.isNotEmpty()) words.add(lower(w)) } }
+            val best = HashMap<Long, Int>(words.size * 2)
+            for (w in words) { val f = h(fold(w)); val c = special(w); if ((best[f] ?: -1) < c) best[f] = c }
+            val all = LongArray(words.size) { h(words[it]) }; all.sort()
+            // "Bozulmuş ikiz": hiç Türkçe harfi olmayan biçimin (kisa) Türkçe harfli bir ikizi de sözlükteyse (kısa/kışa) düz biçim gürültü sayılır
+            val deg = words.filter { special(it) == 0 && (best[h(fold(it))] ?: 0) > 0 }.map { h(it) }.distinct().toLongArray(); deg.sort()
+            Data(all, deg)
+        }.getOrNull()
+    }
+
+    val available: Boolean get() = data != null
+
+    fun lower(s: String): String = s.replace('I', 'ı').replace('İ', 'i').lowercase()
+
+    private fun special(w: String) = w.count { it in "ığüşöçİ" }
+    private fun fold(w: String): String { val sb = StringBuilder(w.length); for (c in w) sb.append(when (c) { 'ı' -> 'i'; 'ğ' -> 'g'; 'ü' -> 'u'; 'ş' -> 's'; 'ö' -> 'o'; 'ç' -> 'c'; else -> c }); return sb.toString() }
+
+    private fun h(s: String): Long { var x = -3750763034362895579L; for (c in s) { x = x xor c.code.toLong(); x *= 1099511628211L }; return x }
+
+    fun contains(word: String): Boolean {
+        val d = data ?: return false
+        return java.util.Arrays.binarySearch(d.all, h(lower(word))) >= 0
+    }
+
+    /** Sözlükte var ama daha çok Türkçe harfli bir ikizi de var (aksan/nokta düşmüş olması muhtemel). */
+    fun degraded(word: String): Boolean {
+        val d = data ?: return false
+        return java.util.Arrays.binarySearch(d.degraded, h(lower(word))) >= 0
+    }
+}
+
+/**
+ * İki motorun (Tesseract / Paddle) farklarını ve Türkçe'ye özgü karışan harfleri (ı/i, u/ü, g/ğ, c/ç, o/ö, s/ş) sözlükle çözer;
+ * noktalama farklarında (" ' - _ ^ ( ) / & . , ; : < > !) iki motorun gördüğü işareti korur.
+ */
+object Consensus {
+    private val pairs = listOf('ı' to 'i', 'I' to 'İ', 'u' to 'ü', 'U' to 'Ü', 'g' to 'ğ', 'G' to 'Ğ', 'c' to 'ç', 'C' to 'Ç', 'o' to 'ö', 'O' to 'Ö', 's' to 'ş', 'S' to 'Ş')
+    private val swap: Map<Char, Char> = HashMap<Char, Char>().also { m -> for ((a, b) in pairs) { m[a] = b; m[b] = a } }
+
+    class Split(val lead: String, val core: String, val trail: String)
+
+    fun split(t: String): Split {
+        var i = 0; while (i < t.length && !t[i].isLetterOrDigit()) i++
+        var j = t.length; while (j > i && !t[j - 1].isLetterOrDigit()) j--
+        return Split(t.substring(0, i), t.substring(i, j), t.substring(j))
+    }
+
+    private fun checkable(core: String) = core.length >= 4 && core.all { it.isLetter() }
+
+    /** Sözlükte olmayan bir sözcüğün tek (yoksa iki) karışan harf değişimiyle sözlüğe giren TEK biçimini döndürür; yoksa null. */
+    fun repairCore(core: String): String? {
+        if (!Lexicon.available || !checkable(core) || (Lexicon.contains(core) && !Lexicon.degraded(core))) return null
+        val idx = core.indices.filter { swap.containsKey(core[it]) }
+        if (idx.isEmpty() || idx.size > 14) return null
+        fun with(vararg at: Int): String { val c = core.toCharArray(); for (k in at) c[k] = swap[c[k]]!!; return String(c) }
+        val one = idx.map { with(it) }.filter { Lexicon.contains(it) && !Lexicon.degraded(it) }.distinct()
+        if (one.size == 1) return one[0]
+        if (one.size > 1) return null
+        val two = HashSet<String>()
+        // aynı harfin tüm geçişlerini birlikte değiştir (çarpitilip → çarpıtılıp)
+        for (c in idx.map { core[it] }.distinct()) { val v = core.replace(c, swap[c]!!); if (Lexicon.contains(v) && !Lexicon.degraded(v)) two.add(v) }
+        if (idx.size > 8) return if (two.size == 1) two.first() else null
+        for (a in idx.indices) for (b in a + 1 until idx.size) { val v = with(idx[a], idx[b]); if (Lexicon.contains(v) && !Lexicon.degraded(v)) two.add(v) }
+        return if (two.size == 1) two.first() else null
+    }
+
+    fun repairWord(text: String): String {
+        val s = split(text)
+        val r = repairCore(s.core) ?: return text
+        return s.lead + r + s.trail
+    }
+
+    fun repairAll(words: List<WordBox>): List<WordBox> = words.map { w -> val t = repairWord(w.text); if (t == w.text) w else w.copy(text = t) }
+
+    private fun punct(a: String, b: String, bTrusted: Boolean): String = if (a.isEmpty() && bTrusted) b else a
+
+    /** Aynı konumdaki iki motor kelimesinden doğru olanı seçer. [a] Tesseract, [b] Paddle. */
+    fun choose(a: WordBox, b: WordBox): WordBox {
+        if (a.text == b.text) return a
+        val sa = split(a.text); val sb = split(b.text)
+        val bTrust = b.conf >= 0.5f; val aTrust = a.conf >= 0.5f
+        val winner: WordBox; val ws: Split; val other: Split; val otherTrust: Boolean
+        if (sa.core == sb.core) { winner = a; ws = sa; other = sb; otherTrust = bTrust }
+        else {
+            val ia = Lexicon.contains(sa.core); val ib = Lexicon.contains(sb.core)
+            val pickA = when {
+                ia && !ib -> true
+                ib && !ia -> false
+                ia && ib && Lexicon.degraded(sa.core) != Lexicon.degraded(sb.core) -> !Lexicon.degraded(sa.core)
+                else -> {
+                    val ra = if (!ia) repairCore(sa.core) else null; val rb = if (!ib) repairCore(sb.core) else null
+                    when {
+                        ra != null && rb == null -> return a.copy(text = mergeP(Split(sa.lead, ra, sa.trail), sb, bTrust))
+                        rb != null && ra == null -> return b.copy(text = mergeP(Split(sb.lead, rb, sb.trail), sa, aTrust), x = a.x, y = a.y, w = a.w, h = a.h, line = a.line, block = a.block)
+                        ra != null && ra == rb -> return a.copy(text = mergeP(Split(sa.lead, ra, sa.trail), sb, bTrust))
+                        else -> a.conf + 0.05f >= b.conf
+                    }
+                }
+            }
+            if (pickA) { winner = a; ws = sa; other = sb; otherTrust = bTrust }
+            else { winner = b.copy(x = a.x, y = a.y, w = a.w, h = a.h, line = a.line, block = a.block); ws = sb; other = sa; otherTrust = aTrust }
+        }
+        return winner.copy(text = mergeP(ws, other, otherTrust))
+    }
+
+    /** Kazanan sözcüğün noktalaması; boş olan kenara diğer motorun güvenilir işareti eklenir. */
+    private fun mergeP(w: Split, other: Split, otherTrust: Boolean): String =
+        punct(w.lead, other.lead, otherTrust) + w.core + punct(w.trail, other.trail, otherTrust)
+
+    /** Tesseract tabanlı kelime listesindeki her kelimeyi, kutusuyla örtüşen Paddle kelimesiyle birebir eşleştirip karşılaştırır. */
+    fun reconcile(base: List<WordBox>, other: List<WordBox>): List<WordBox> {
+        val used = BooleanArray(other.size)
+        val out = ArrayList<WordBox>(base.size)
+        for (w in base) {
+            val cx = w.x + w.w / 2; val cy = w.y + w.h / 2
+            var best = -1; var bestOv = 0f
+            for ((i, o) in other.withIndex()) {
+                if (used[i]) continue
+                val ocy = o.y + o.h / 2
+                if (kotlin.math.abs(ocy - cy) > w.h * 0.6f) continue
+                val ov = minOf(w.x + w.w, o.x + o.w) - maxOf(w.x, o.x)
+                val r = ov / minOf(w.w, o.w).coerceAtLeast(1e-4f)
+                if (r > bestOv && r >= 0.5f && cx in (o.x - o.w * 0.2f)..(o.x + o.w * 1.2f)) { bestOv = r; best = i }
+            }
+            if (best >= 0) { used[best] = true; out += choose(w, other[best]) } else out += w
+        }
+        return repairAll(out)
+    }
+}

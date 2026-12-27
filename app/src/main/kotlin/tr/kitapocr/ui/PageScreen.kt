@@ -89,7 +89,7 @@ fun PageScreen(c: AppContainer, nav: NavController, pageId: Long) {
                 Button({
                     scope.launch {
                         progress = 0f; err = null
-                        val r = withContext(Dispatchers.Default) { c.runner.process(p.id, engine) { progress = it } }
+                        val r = withContext(Dispatchers.Default) { c.runner.process(p.id, engine, { progress = it }) }
                         progress = null
                         c.runner.engines.release()
                         r.exceptionOrNull()?.let { err = "OCR hatası: ${it.message}" }

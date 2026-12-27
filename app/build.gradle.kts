@@ -82,8 +82,8 @@ android {
         applicationId = "tr.kitapocr.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 9
+        versionName = "1.3.5"
         ndk { abiFilters += listOf("arm64-v8a") } // Galaxy S21 FE (Snapdragon 888 / Exynos 2100) 64 bit ARM
         externalNativeBuild {
             cmake {
@@ -144,4 +144,8 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.camera:camera-core:1.4.1")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
 }

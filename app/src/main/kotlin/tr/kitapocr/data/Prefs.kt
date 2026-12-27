@@ -27,6 +27,8 @@ class Prefs(context: Context) {
     var performance: Int get() = sp.getInt("performance", 1); set(v) = sp.edit { putInt("performance", v) }
     var maxSide: Int get() = sp.getInt("maxSide", 2800); set(v) = sp.edit { putInt("maxSide", v) }
     var lowConf: Float get() = sp.getFloat("lowConf", 0.85f); set(v) = sp.edit { putFloat("lowConf", v) }
+    var autoOrient: Boolean get() = sp.getBoolean("autoOrient", true); set(v) = sp.edit { putBoolean("autoOrient", v) }
+    var stripPageNumbers: Boolean get() = sp.getBoolean("stripPageNumbers", true); set(v) = sp.edit { putBoolean("stripPageNumbers", v) }
     var dark: Int get() = sp.getInt("dark", 0); set(v) = sp.edit { putInt("dark", v) } // 0 sistem, 1 açık, 2 koyu (AMOLED)
 
     fun anyPreprocessing() = preGray || preContrast || preDenoise || preDeskew || preAdaptive

@@ -59,6 +59,8 @@ object HybridMerge {
             for (w in ws) out += w.copy(line = lineNo, block = blockNo)
             lineNo++; prevBlock = b; prevTess = isTess
         }
-        return OcrPageResult("Karma (Tesseract + PaddleOCR)", "tur", tess.imageWidth, tess.imageHeight, out, durationMs)
+        // 3) İki motorun aynı konumdaki farklı okumaları (ı/i, u/ü, g/ğ, c/ç, o/ö, s/ş ve noktalama) sözlük + güvenle çözülür
+        val final = Consensus.reconcile(out, paddle.words)
+        return OcrPageResult("Karma (Tesseract + PaddleOCR)", "tur", tess.imageWidth, tess.imageHeight, final, durationMs)
     }
 }

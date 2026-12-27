@@ -44,8 +44,20 @@ interface PageDao {
     @Query("UPDATE pages SET status = 'PENDING', error = NULL WHERE bookId = :bookId AND status != 'DONE'") suspend fun requeueNotDone(bookId: Long)
 }
 
-@Database(entities = [BookEntity::class, PageEntity::class], version = 1, exportSchema = false)
+@Database(entities = [BookEntity::class, PageEntity::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
+    companion object {
+        val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pages ADD COLUMN dupOf INTEGER")
+            }
+        }
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE books ADD COLUMN isbn TEXT NOT NULL DEFAULT ''")
+            }
+        }
+    }
     abstract fun books(): BookDao
     abstract fun pages(): PageDao
 }

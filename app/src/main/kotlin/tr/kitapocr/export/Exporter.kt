@@ -25,10 +25,11 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 enum class ExportKind(val label: String, val ext: String, val mime: String) {
-    EPUB_FXL("EPUB 3 Sabit Düzen (görüntü + metin katmanı)", "epub", "application/epub+zip"),
-    EPUB_TEXT("EPUB 3 Yalnızca metin (sabit düzen desteklemeyen okuyucular)", "epub", "application/epub+zip"),
-    PDF_SEARCHABLE("Aranabilir PDF (görünmez metin katmanlı)", "pdf", "application/pdf"),
-    PDF_IMAGES("Orijinal görüntülerden PDF", "pdf", "application/pdf"),
+    EPUB_TEXT("EPUB — salt metin (OCR çıktısı)", "epub", "application/epub+zip"),
+    PDF_LAYOUT("PDF — sayfa düzeninde metin (fotoğrafsız)", "pdf", "application/pdf"),
+    PDF_SEARCHABLE("PDF — fotoğraf + görünmez metin (arşiv)", "pdf", "application/pdf"),
+    PDF_IMAGES("PDF — yalnız fotoğraflar", "pdf", "application/pdf"),
+    EPUB_FXL("EPUB — fotoğraf + metin katmanı (arşiv)", "epub", "application/epub+zip"),
     TXT("Düz metin (TXT)", "txt", "text/plain"),
     HTML("HTML", "html", "text/html"),
     JSON("OCR verisi (JSON)", "json", "application/json"),
@@ -63,25 +64,65 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
 
     private fun exportPage(i: Int, p: PageEntity, jpegOnly: Boolean): ExportPage {
         val e = if (ext(p.imagePath) == "png" && !jpegOnly) "png" else "jpg"
-        return ExportPage(i, p.width, p.height, e, words(p), p.effectiveText) { imageBytes(p, jpegOnly).first }
+        return ExportPage(i, p.width, p.height, e, words(p), tr.kitapocr.core.Dehyphenate.apply(p.effectiveText)) { imageBytes(p, jpegOnly).first }
+    }
+
+    /** Sayfaları dışa aktarım biçimine çevirir; sayfa sonundaki tireli sözcükler sonraki sayfayla birleştirilir. */
+    private fun ex(pages: List<PageEntity>, jpegOnly: Boolean): List<ExportPage> {
+        val base = pages.mapIndexed { i, p -> exportPage(i, p, jpegOnly) }
+        val texts = tr.kitapocr.core.Dehyphenate.joinAcrossPages(base.map { it.text })
+        return base.mapIndexed { i, e -> ExportPage(e.index, e.widthPx, e.heightPx, e.imageExt, e.words, texts[i], e.image) }
+    }
+
+    /** Fotoğraf içermeyen PDF: her sayfa beyaz zemin üzerinde, OCR kelimeleri özgün konumlarında gerçek (seçilebilir) metin. */
+    private fun layoutPdf(out: OutputStream, meta: BookMeta, pages: List<tr.kitapocr.core.ExportPage>, onProgress: (Float) -> Unit) {
+        val doc = android.graphics.pdf.PdfDocument()
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.BLACK
+            typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
+        }
+        val long = 842f
+        pages.forEachIndexed { i, p ->
+            val aspect = p.heightPx.toFloat() / p.widthPx.coerceAtLeast(1)
+            val pw = if (aspect >= 1f) long / aspect else long
+            val ph = if (aspect >= 1f) long else long * aspect
+            val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pw.toInt().coerceAtLeast(1), ph.toInt().coerceAtLeast(1), i + 1).create())
+            val cv = page.canvas
+            for (wd in p.words) {
+                if (wd.text.isEmpty()) continue
+                val hh = (wd.h * ph).coerceAtLeast(2f)
+                paint.textScaleX = 1f
+                paint.textSize = (hh * 0.8f).coerceAtMost(40f).coerceAtLeast(3f)
+                val nat = paint.measureText(wd.text)
+                val target = (wd.w * pw).coerceAtLeast(1f)
+                if (nat > 0f) paint.textScaleX = (target / nat).coerceIn(0.3f, 2.5f)
+                cv.drawText(wd.text, wd.x * pw, (wd.y + wd.h) * ph - hh * 0.2f, paint)
+            }
+            doc.finishPage(page)
+            onProgress((i + 1f) / pages.size)
+        }
+        try { doc.writeTo(out) } finally { doc.close() }
     }
 
     suspend fun write(book: BookEntity, kind: ExportKind, out: OutputStream, onProgress: (Float) -> Unit = {}) {
-        val pages = repo.pageList(book.id)
+        val all = repo.pageList(book.id)
+        val pages = all.filter { it.dupOf == null }.ifEmpty { all }
         require(pages.isNotEmpty()) { "Kitapta sayfa yok" }
-        val meta = BookMeta(book.title, book.author, book.publisher, book.year, book.language)
+        val meta = BookMeta(book.title, book.author, book.publisher, book.year, book.language,
+            identifier = tr.kitapocr.core.Isbn.normalize(book.isbn)?.let { "urn:isbn:$it" } ?: ("urn:uuid:" + java.util.UUID.randomUUID()))
         val coverPage = pages.firstOrNull { it.id == book.coverPageId } ?: pages.first()
         when (kind) {
             ExportKind.EPUB_FXL -> {
-                val ex = pages.mapIndexed { i, p -> exportPage(i, p, false) }
+                val exs = ex(pages, false)
                 val (cb, ce) = imageBytes(coverPage, false)
-                EpubWriter.write(out, meta, ex, cb, ce)
+                EpubWriter.write(out, meta, exs, cb, ce)
             }
-            ExportKind.EPUB_TEXT -> EpubWriter.writeReflowable(out, meta, pages.mapIndexed { i, p -> exportPage(i, p, false) })
-            ExportKind.PDF_SEARCHABLE -> PdfWriter.write(out, meta, pages.mapIndexed { i, p -> exportPage(i, p, true) }, withText = true)
-            ExportKind.PDF_IMAGES -> PdfWriter.write(out, meta, pages.mapIndexed { i, p -> exportPage(i, p, true) }, withText = false)
-            ExportKind.TXT -> out.write(TextExporters.txt(pages.mapIndexed { i, p -> exportPage(i, p, false) }).toByteArray())
-            ExportKind.HTML -> out.write(TextExporters.html(meta, pages.mapIndexed { i, p -> exportPage(i, p, false) }).toByteArray())
+            ExportKind.EPUB_TEXT -> EpubWriter.writeReflowable(out, meta, ex(pages, false))
+            ExportKind.PDF_LAYOUT -> layoutPdf(out, meta, ex(pages, false), onProgress)
+            ExportKind.PDF_SEARCHABLE -> PdfWriter.write(out, meta, ex(pages, true), withText = true)
+            ExportKind.PDF_IMAGES -> PdfWriter.write(out, meta, ex(pages, true), withText = false)
+            ExportKind.TXT -> out.write(TextExporters.txt(ex(pages, false)).toByteArray())
+            ExportKind.HTML -> out.write(TextExporters.html(meta, ex(pages, false)).toByteArray())
             ExportKind.JSON -> {
                 val js = Json { ignoreUnknownKeys = true }
                 val jp = pages.mapIndexed { i, p ->

@@ -54,6 +54,7 @@ private fun Toggle(label: String, hint: String, v: Boolean, set: (Boolean) -> Un
 @Composable
 fun SettingsScreen(c: AppContainer, nav: NavController, onTheme: (Int) -> Unit) {
     val p = c.prefs
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var engine by remember { mutableStateOf(p.engine) }
     var best by remember { mutableStateOf(p.tessBest) }
@@ -85,6 +86,8 @@ fun SettingsScreen(c: AppContainer, nav: NavController, onTheme: (Int) -> Unit) 
             }
             HorizontalDivider()
             Text("Görüntü ön işleme (yalnızca türev kopya; orijinal korunur)", style = MaterialTheme.typography.titleMedium)
+            Toggle("Otomatik sayfa yönü", "Yan/ters çekilmiş sayfayı OCR ile algılayıp döndürür (orijinal korunur)", p.autoOrient) { p.autoOrient = it }
+            Toggle("Sayfa numaralarını yok say", "Sayfanın üst/alt şeridindeki tek başına sayıları metne almaz", p.stripPageNumbers) { p.stripPageNumbers = it }
             Toggle("Eğiklik düzeltme", "Sayfa açısını tahmin edip düzeltir", p.preDeskew) { p.preDeskew = it }
             Toggle("Gri tonlama", "", p.preGray) { p.preGray = it }
             Toggle("Kontrast germe", "Soluk baskılarda yardımcı olabilir", p.preContrast) { p.preContrast = it }
@@ -115,7 +118,12 @@ fun SettingsScreen(c: AppContainer, nav: NavController, onTheme: (Int) -> Unit) 
                 OutlinedButton({ scope.launch { msg = "Yeniden kuruluyor…"; withContext(Dispatchers.IO) { c.runner.engines.release(); c.store.reset() }; models = c.store.report(); msg = "Modeller yeniden kuruldu" } }) { Text("Yeniden kur") }
             }
             msg?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-            Text("Modeller APK içindedir; OCR için internet gerekmez ve uygulama INTERNET izni istemez. Hiçbir sayfa veya metin cihazdan çıkmaz.", style = MaterialTheme.typography.bodySmall)
+            Text("Modeller APK içindedir; OCR çevrimdışı çalışır. İnternet yalnızca ISBN'den kitap bilgisi (ad, yazar, yayınevi) getirmek için kullanılır ve yalnızca ISBN numarası gönderilir; sayfa görüntüleri ve metinler cihazdan çıkmaz.", style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            Text("Önbellek", style = MaterialTheme.typography.titleMedium)
+            var cacheSize by remember { mutableStateOf(tr.kitapocr.data.CacheGuard.size(ctx)) }
+            Text("Geçici dosyalar: ${formatBytes(cacheSize)} (uygulama bunu en fazla ~${tr.kitapocr.data.CacheGuard.LIMIT shr 20} MB'ta tutar). Kitaplarınız ve sayfalarınız önbellekte değildir.", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton({ tr.kitapocr.data.CacheGuard.clear(ctx); cacheSize = tr.kitapocr.data.CacheGuard.size(ctx) }) { Text("Önbelleği temizle") }
             HorizontalDivider()
             Text("Cihaz", style = MaterialTheme.typography.titleMedium)
             val soc = if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE

@@ -10,6 +10,7 @@ data class BookEntity(
     val author: String = "",
     val publisher: String = "",
     val year: String = "",
+    val isbn: String = "",
     val language: String = "tr",
     val coverPageId: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
@@ -47,6 +48,8 @@ data class PageEntity(
     val meanConf: Float = 0f,
     val wordCount: Int = 0,
     val error: String? = null,
+    /** Önceki bir sayfanın tekrarıysa o sayfanın kimliği; tekrarlar dışa aktarılmaz. */
+    val dupOf: Long? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val statusEnum: PageStatus get() = runCatching { PageStatus.valueOf(status) }.getOrDefault(PageStatus.PENDING)

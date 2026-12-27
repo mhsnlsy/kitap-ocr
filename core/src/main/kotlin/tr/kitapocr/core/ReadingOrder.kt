@@ -54,6 +54,30 @@ object ReadingOrder {
 
     private fun emit(items: List<OrderItem>, out: MutableList<OrderGroup>) {
         if (items.isEmpty()) return
-        out += OrderGroup(out.size, items.sortedWith(compareBy({ ((it.y0 + it.y1) / 2 / 6f).toInt() }, { it.x0 })))
+        out += OrderGroup(out.size, rowsLeftToRight(items))
+    }
+
+    /** İki kutunun dikey örtüşmesi, küçük kutunun yüksekliğinin oranı olarak. */
+    fun vOverlap(a: OrderItem, b: OrderItem): Float {
+        val ov = minOf(a.y1, b.y1) - maxOf(a.y0, b.y0)
+        return ov / minOf(a.y1 - a.y0, b.y1 - b.y0).coerceAtLeast(1f)
+    }
+
+    /**
+     * Kutuları satırlara kümeler (dikey örtüşme ≥ %50; eğri sayfada satır sonundaki ayrı tespit kutusu da aynı satıra girer),
+     * satırları yukarıdan aşağı, satır içini soldan sağa sıralar.
+     */
+    fun rowsLeftToRight(items: List<OrderItem>): List<OrderItem> {
+        val rows = ArrayList<MutableList<OrderItem>>()
+        for (it in items.sortedBy { (it.y0 + it.y1) / 2 }) {
+            var best = -1; var bestOv = 0.35f
+            for ((i, r) in rows.withIndex()) {
+                val ov = r.maxOf { m -> vOverlap(m, it) }
+                if (ov >= bestOv) { bestOv = ov; best = i }
+            }
+            if (best >= 0) rows[best].add(it) else rows.add(mutableListOf(it))
+        }
+        rows.sortBy { r -> r.map { (it.y0 + it.y1) / 2 }.average() }
+        return rows.flatMap { r -> r.sortedBy { it.x0 } }
     }
 }

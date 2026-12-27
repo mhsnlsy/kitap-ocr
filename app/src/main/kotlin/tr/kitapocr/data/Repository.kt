@@ -37,8 +37,19 @@ class Repository(private val ctx: Context, private val db: AppDatabase) {
     private fun origDir(id: Long) = File(bookDir(id), "orig").also { it.mkdirs() }
     private fun derivedDir(id: Long) = File(bookDir(id), "derived").also { it.mkdirs() }
 
-    suspend fun createBook(title: String, author: String, publisher: String, year: String, lang: String): Long =
-        db.books().insert(BookEntity(title = title.ifBlank { "Adsız kitap" }, author = author, publisher = publisher, year = year, language = lang))
+    suspend fun createBook(title: String, author: String, publisher: String, year: String, lang: String, isbn: String = ""): Long =
+        db.books().insert(BookEntity(title = title.ifBlank { "Adsız kitap" }, author = author, publisher = publisher, year = year, language = lang, isbn = isbn))
+
+    /** Kapak fotoğrafını sayfa olarak içe aktarır, kitabın ilk sayfası yapar ve kapak olarak işaretler. */
+    suspend fun importCover(bookId: Long, uri: Uri): Long? = withContext(Dispatchers.IO) {
+        val id = importImage(bookId, uri) ?: return@withContext null
+        val list = db.pages().listByBook(bookId)
+        val item = list.firstOrNull { it.id == id } ?: return@withContext id
+        val reordered = listOf(item) + list.filter { it.id != id }
+        db.pages().updateAll(reordered.mapIndexed { k, q -> q.copy(position = k) })
+        db.books().get(bookId)?.let { db.books().update(it.copy(coverPageId = id, updatedAt = System.currentTimeMillis())) }
+        id
+    }
 
     suspend fun deleteBook(b: BookEntity) = withContext(Dispatchers.IO) {
         db.pages().deleteByBook(b.id)

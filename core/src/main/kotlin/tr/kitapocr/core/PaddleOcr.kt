@@ -73,13 +73,17 @@ class PaddleOcr(
         val bb = box.aabb()
     }
 
-    fun recognize(img: RasterImage, onProgress: ((Float) -> Unit)? = null): OcrPageResult {
+    fun recognize(img: RasterImage, onProgress: ((Float) -> Unit)? = null, onWords: ((List<WordBox>) -> Unit)? = null): OcrPageResult {
         val t0 = System.nanoTime()
         val boxes = detect(img)
         onProgress?.invoke(0.25f)
         val lines = ArrayList<Line>()
+        val liveWords = ArrayList<WordBox>()
         boxes.forEachIndexed { i, b ->
-            recognizeLine(img, b)?.let { lines += it }
+            recognizeLine(img, b)?.let { l ->
+                lines += l
+                if (onWords != null) { liveWords.addAll(lineBoxes(l, img)); onWords(liveWords.toList()) }
+            }
             onProgress?.invoke(0.25f + 0.75f * (i + 1) / boxes.size.coerceAtLeast(1))
         }
         val ordered = ReadingOrder.order(lines.map { OrderItem(it.bb[0], it.bb[1], it.bb[2], it.bb[3], it) })
@@ -93,7 +97,9 @@ class PaddleOcr(
             for (item in grp.items) {
                 val l = item.payload as Line
                 val p = prev
-                if (p != null && grp.column == prevColumn) {
+                val sameRow = p != null && grp.column == prevColumn && l.bb[0] >= p.bb[0] &&
+                    ReadingOrder.vOverlap(OrderItem(p.bb[0], p.bb[1], p.bb[2], p.bb[3], p), OrderItem(l.bb[0], l.bb[1], l.bb[2], l.bb[3], l)) >= 0.35f
+                if (p != null && grp.column == prevColumn && !sameRow) {
                     val lh = (l.bb[3] - l.bb[1]).coerceAtLeast(1f)
                     if (l.bb[1] - p.bb[3] > lh * 0.9f) blockNo++
                 }
@@ -105,15 +111,24 @@ class PaddleOcr(
                     val xs = listOf(a.first, b.first, c.first, d.first); val ys = listOf(a.second, b.second, c.second, d.second)
                     val x0 = xs.min().coerceIn(0f, img.width.toFloat()); val x1 = xs.max().coerceIn(0f, img.width.toFloat())
                     val y0 = ys.min().coerceIn(0f, img.height.toFloat()); val y1 = ys.max().coerceIn(0f, img.height.toFloat())
-                    words += WordBox(wp.text, x0 / img.width, y0 / img.height, (x1 - x0) / img.width, (y1 - y0) / img.height, wp.conf, lineNo, blockNo)
+                    words += WordBox(wp.text, x0 / img.width, y0 / img.height, (x1 - x0) / img.width, (y1 - y0) / img.height, wp.conf, if (sameRow) lineNo - 1 else lineNo, blockNo)
                 }
-                lineNo++
+                if (!sameRow) lineNo++
                 prev = l
                 prevColumn = grp.column
             }
         }
         val ms = (System.nanoTime() - t0) / 1_000_000
         return OcrPageResult("PaddleOCR (PP-OCRv6)", "tur", img.width, img.height, words, ms)
+    }
+
+    /** Canlı gösterim için bir satırın kelime kutuları (normalize; satır/blok sırası henüz kesin değil). */
+    private fun lineBoxes(l: Line, img: RasterImage): List<WordBox> = l.words.map { wp ->
+        val pts = listOf(l.box.toImage(wp.u0 - l.box.w / 2, -l.box.h / 2), l.box.toImage(wp.u1 - l.box.w / 2, -l.box.h / 2),
+            l.box.toImage(wp.u0 - l.box.w / 2, l.box.h / 2), l.box.toImage(wp.u1 - l.box.w / 2, l.box.h / 2))
+        val x0 = pts.minOf { it.first }.coerceIn(0f, img.width.toFloat()); val x1 = pts.maxOf { it.first }.coerceIn(0f, img.width.toFloat())
+        val y0 = pts.minOf { it.second }.coerceIn(0f, img.height.toFloat()); val y1 = pts.maxOf { it.second }.coerceIn(0f, img.height.toFloat())
+        WordBox(wp.text, x0 / img.width, y0 / img.height, (x1 - x0) / img.width, (y1 - y0) / img.height, wp.conf)
     }
 
     // ---------------------------------------------------------------- tespit (DB)

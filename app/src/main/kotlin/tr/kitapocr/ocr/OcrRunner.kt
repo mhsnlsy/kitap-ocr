@@ -11,6 +11,7 @@ import tr.kitapocr.core.OcrPageResult
 import tr.kitapocr.core.PaddleOcr
 import tr.kitapocr.core.RasterImage
 import tr.kitapocr.core.WordBox
+import tr.kitapocr.core.toPlainText
 import tr.kitapocr.data.EngineChoice
 import tr.kitapocr.data.PageEntity
 import tr.kitapocr.data.PageStatus
@@ -91,17 +92,20 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
         return r.copy(words = words)
     }
 
-    fun runEngines(p: Prepared, choice: EngineChoice, onProgress: ((Float) -> Unit)? = null): OcrPageResult {
-        return when (choice) {
+    fun runEngines(p: Prepared, choice: EngineChoice, onProgress: ((Float) -> Unit)? = null, onWords: ((List<WordBox>) -> Unit)? = null): OcrPageResult {
+        val raw = when (choice) {
             EngineChoice.TESSERACT -> mapBack(engines.tesseract().recognize(p.rgb, p.gray), p.skew)
-            EngineChoice.PADDLE -> mapBack(engines.paddle().recognize(p.processedForPaddle, onProgress), p.skew)
+            EngineChoice.PADDLE -> mapBack(engines.paddle().recognize(p.processedForPaddle, onProgress, onWords), p.skew)
             EngineChoice.HYBRID -> {
                 val t = mapBack(engines.tesseract().recognize(p.rgb, p.gray), p.skew)
                 onProgress?.invoke(0.3f)
-                val d = mapBack(engines.paddle().recognize(p.processedForPaddle) { onProgress?.invoke(0.3f + 0.7f * it) }, p.skew)
+                val d = mapBack(engines.paddle().recognize(p.processedForPaddle, { onProgress?.invoke(0.3f + 0.7f * it) }, onWords), p.skew)
                 HybridMerge.merge(t, d)
             }
         }
+        val repaired = tr.kitapocr.core.Consensus.repairAll(raw.words)
+        val words = if (prefs.stripPageNumbers) tr.kitapocr.core.PageNumbers.strip(repaired) else repaired
+        return raw.copy(words = words, text = tr.kitapocr.core.Dehyphenate.apply(words.toPlainText()))
     }
 
     /** Verilen OCR sonucunu sayfaya yazar (elle düzeltmeye dokunmaz). */
@@ -113,10 +117,33 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
             meanConf = res.meanConfidence, wordCount = res.words.size, error = null,
             correctedText = page.correctedText?.takeIf { it != res.text },
         ))
+        markDuplicate(pageId)
+    }
+
+    /** Sayfa metni, kitaptaki önceki (tekrar olmayan) sayfaya çok benziyorsa tekrar olarak işaretler; aksi hâlde işareti kaldırır. */
+    suspend fun markDuplicate(pageId: Long) {
+        val page = repo.getPage(pageId) ?: return
+        val prev = repo.pageList(page.bookId).lastOrNull { it.position < page.position && it.dupOf == null && it.status == PageStatus.DONE.name }
+        val sim = if (prev == null) -1f else tr.kitapocr.core.TextSimilarity.jaccard(prev.effectiveText, page.effectiveText)
+        val dup = if (sim >= tr.kitapocr.core.TextSimilarity.DUPLICATE) prev?.id else null
+        if (dup != page.dupOf) repo.updatePage(page.copy(dupOf = dup))
     }
 
     /** Sayfayı işler ve sonucu veritabanına yazar. Elle düzeltilmiş metne DOKUNMAZ. */
-    suspend fun process(pageId: Long, choice: EngineChoice, onProgress: ((Float) -> Unit)? = null): Result<PageEntity> = runCatching {
+    /** Sayfa yan/ters çekilmişse türev döndürme uygular (orijinal dosya korunur). Döndürme yapıldıysa true. */
+    suspend fun autoOrient(pageId: Long): Boolean {
+        val p = repo.getPage(pageId) ?: return false
+        val bmp = BitmapIo.decodeSampled(p.imagePath, 1600)
+        val img = BitmapIo.toRaster(bmp); bmp.recycle()
+        val r = tr.kitapocr.core.Orientation.detect(engines.paddle(), img)
+        if (r.quarters == 0) return false
+        repo.rotatePage(p, r.quarters * 90)
+        return true
+    }
+
+    suspend fun process(pageId: Long, choice: EngineChoice, onProgress: ((Float) -> Unit)? = null,
+                        onWords: ((List<WordBox>) -> Unit)? = null, skipOrient: Boolean = false): Result<PageEntity> = runCatching {
+        if (!skipOrient && prefs.autoOrient) runCatching { autoOrient(pageId) }
         val page = repo.getPage(pageId) ?: error("Sayfa bulunamadı")
         repo.updatePage(page.copy(status = PageStatus.RUNNING.name, error = null))
         try {
@@ -128,7 +155,7 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
                 FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }; bmp.recycle()
                 processedPath = f.path
             }
-            val res = runEngines(prepared, choice, onProgress)
+            val res = runEngines(prepared, choice, onProgress, onWords)
             val updated = page.copy(
                 status = PageStatus.DONE.name, engine = res.engine, language = "tur",
                 ocrJson = OcrJson.encodeToString(res), ocrText = res.text,
@@ -138,6 +165,7 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
                 correctedText = page.correctedText?.takeIf { it != res.text },
             )
             repo.updatePage(updated)
+            markDuplicate(pageId)
             updated
         } catch (t: Throwable) {
             repo.getPage(pageId)?.let { repo.updatePage(it.copy(status = PageStatus.ERROR.name, error = t.message ?: t.javaClass.simpleName)) }

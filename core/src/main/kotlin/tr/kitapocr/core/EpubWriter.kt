@@ -13,7 +13,7 @@ html, body { margin: 0; padding: 0; background: #ffffff; }
 .page { position: relative; overflow: hidden; margin: 0; padding: 0; }
 .page img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; padding: 0; }
 .ocr { position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; padding: 0; }
-.ocr span { position: absolute; color: transparent; white-space: pre; line-height: 1; margin: 0; padding: 0; overflow: visible; }
+.ocr span { position: absolute; color: transparent !important; -webkit-text-fill-color: transparent !important; opacity: 0 !important; white-space: pre; line-height: 1; margin: 0; padding: 0; overflow: visible; }
 """.trimStart()
 
     /**
@@ -68,7 +68,8 @@ html, body { margin: 0; padding: 0; background: #ffffff; }
         for (wb in p.words) {
             val left = (wb.x * w).toInt(); val top = (wb.y * h).toInt()
             val bw = (wb.w * w).toInt().coerceAtLeast(1); val bh = (wb.h * h).toInt().coerceAtLeast(1)
-            sb.append("<span style=\"left:${left}px;top:${top}px;width:${bw}px;height:${bh}px;font-size:${bh}px\">")
+            val fs = minOf(bh.toDouble(), 2.2 * bw / wb.text.length.coerceAtLeast(1)).toInt().coerceAtLeast(4)
+            sb.append("<span style=\"left:${left}px;top:${top}px;width:${bw}px;height:${bh}px;font-size:${fs}px\">")
                 .append(xmlEscape(wb.text)).append("</span> \n")
         }
         sb.append("</div>\n</div>\n</body>\n</html>\n")
@@ -147,7 +148,6 @@ html, body { margin: 0; padding: 0; background: #ffffff; }
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="$lang" xml:lang="$lang">
 <head><meta charset="utf-8"/><title>Sayfa $n</title></head>
 <body><span epub:type="pagebreak" role="doc-pagebreak" id="p$n" aria-label="$n"></span>
-<h2>Sayfa $n</h2>
 $body</body></html>
 """.toByteArray(Charsets.UTF_8))
         }

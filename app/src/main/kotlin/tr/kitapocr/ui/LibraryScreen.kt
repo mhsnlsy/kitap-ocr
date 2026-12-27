@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -112,8 +113,11 @@ fun LibraryScreen(c: AppContainer, nav: NavController) {
         }
     }
 
-    if (newBook) NewBookDialog({ newBook = false }) { t, a, p, y ->
-        scope.launch { val id = c.repo.createBook(t, a, p, y, "tr"); newBook = false; nav.navigate("book/$id") }
+    if (newBook) NewBookDialog({ newBook = false }) { t, a, p, y, isbn, scan ->
+        scope.launch {
+            val id = c.repo.createBook(t, a, p, y, "tr", isbn)
+            newBook = false; nav.navigate(if (scan) "scan/$id" else "book/$id")
+        }
     }
     if (importUris.isNotEmpty()) {
         // Hedef kitabı seç (ya da yeni oluştur)
@@ -151,7 +155,7 @@ fun BookCard(c: AppContainer, b: BookEntity, st: BookStats?, onClick: () -> Unit
             Column(Modifier.weight(1f)) {
                 Text(b.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (b.author.isNotBlank()) Text(b.author, style = MaterialTheme.typography.bodyMedium)
-                val sub = listOf(b.publisher, b.year, b.language.uppercase()).filter { it.isNotBlank() }.joinToString(" · ")
+                val sub = listOf(b.publisher, b.year, b.isbn.takeIf { it.isNotBlank() }?.let { "ISBN $it" }, b.language.uppercase()).filter { !it.isNullOrBlank() }.joinToString(" · ")
                 if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
                 val total = st?.total ?: 0; val done = st?.done ?: 0
@@ -164,15 +168,36 @@ fun BookCard(c: AppContainer, b: BookEntity, st: BookStats?, onClick: () -> Unit
 }
 
 @Composable
-fun NewBookDialog(onDismiss: () -> Unit, onCreate: (String, String, String, String) -> Unit) {
+fun NewBookDialog(onDismiss: () -> Unit, onCreate: (String, String, String, String, String, Boolean) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     var t by remember { mutableStateOf("") }; var a by remember { mutableStateOf("") }
     var p by remember { mutableStateOf("") }; var y by remember { mutableStateOf("") }
+    var isbn by remember { mutableStateOf("") }
+    var looking by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Yeni kitap") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Barkodu kamerayla okutmak için \"Oluştur ve tara\"ya basın: tarama ekranı barkodu otomatik okur ve kitap bilgisini internetten getirir.", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(isbn, { isbn = it }, label = { Text("ISBN (isteğe bağlı)") }, singleLine = true)
+            FilledTonalButton({
+                val n = tr.kitapocr.core.Isbn.normalize(isbn)
+                if (n == null) android.widget.Toast.makeText(ctx, "Geçerli bir ISBN yazın.", android.widget.Toast.LENGTH_SHORT).show()
+                else scope.launch {
+                    looking = true
+                    val i = tr.kitapocr.ocr.Lookup.fetch(n); looking = false
+                    if (i == null) android.widget.Toast.makeText(ctx, "Kitap bulunamadı ya da internet yok.", android.widget.Toast.LENGTH_LONG).show()
+                    else { isbn = n; if (t.isBlank()) t = i.title; if (a.isBlank()) a = i.author; if (p.isBlank()) p = i.publisher; if (y.isBlank()) y = i.year }
+                }
+            }, Modifier.fillMaxWidth(), enabled = !looking) { Text(if (looking) "Aranıyor…" else "ISBN'den bilgileri getir (internet)") }
             OutlinedTextField(t, { t = it }, label = { Text("Kitap adı") }, singleLine = true)
             OutlinedTextField(a, { a = it }, label = { Text("Yazar") }, singleLine = true)
             OutlinedTextField(p, { p = it }, label = { Text("Yayınevi") }, singleLine = true)
             OutlinedTextField(y, { y = it }, label = { Text("Basım yılı") }, singleLine = true)
         }
-    }, confirmButton = { TextButton({ onCreate(t, a, p, y) }) { Text("Oluştur") } }, dismissButton = { TextButton(onDismiss) { Text("Vazgeç") } })
+    }, confirmButton = {
+        Row {
+            TextButton({ onCreate(t, a, p, y, tr.kitapocr.core.Isbn.normalize(isbn) ?: isbn.trim(), false) }) { Text("Yalnız oluştur") }
+            TextButton({ onCreate(t, a, p, y, tr.kitapocr.core.Isbn.normalize(isbn) ?: isbn.trim(), true) }) { Text("Oluştur ve tara") }
+        }
+    }, dismissButton = { TextButton(onDismiss) { Text("Vazgeç") } })
 }
