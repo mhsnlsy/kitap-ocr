@@ -164,7 +164,7 @@ fun BookCard(c: AppContainer, b: BookEntity, st: BookStats?, onClick: () -> Unit
                 if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
                 val total = st?.total ?: 0; val done = st?.done ?: 0
-                Text(tx("$total sayfa · OCR %${if (total == 0) 0 else done * 100 / total}", "$total pages · ${if (total == 0) 0 else done * 100 / total}% read"), style = MaterialTheme.typography.bodySmall)
+                Text(tx("$total sayfa · OCR %${if (total == 0) 0 else done * 100 / total}", "$total ${if (total == 1) "page" else "pages"} · ${if (total == 0) 0 else done * 100 / total}% read"), style = MaterialTheme.typography.bodySmall)
                 LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, Modifier.fillMaxWidth().padding(top = 4.dp))
                 Text(tx("Son işlem: ${formatDate(maxOf(b.updatedAt, st?.lastAt ?: 0))}", "Last change: ${formatDate(maxOf(b.updatedAt, st?.lastAt ?: 0))}"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }

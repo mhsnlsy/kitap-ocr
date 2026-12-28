@@ -159,7 +159,7 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
     val detector = remember { PageTurnDetector() }
     val doc = book?.doc == true
     var edges by remember { mutableStateOf<tr.kitapocr.core.Quad?>(null) }; var edgeAspect by remember { mutableStateOf(9f / 16f) }
-    val steady = remember { tr.kitapocr.core.SteadyQuad() }
+    val steady = remember { tr.kitapocr.core.SteadyQuad() }; val hunting = remember { java.util.concurrent.atomic.AtomicBoolean(true) } // çekildikten sonra çerçeve aranmaz
     val wantEdges = rememberUpdatedState(doc && running)
     val ready = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val forceShot = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
@@ -220,10 +220,10 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
             analysis.setAnalyzer(analysisExec) { img ->
                 try {
                     val now = SystemClock.elapsedRealtime()
-                    if (wantEdges.value) {
+                    if (wantEdges.value && hunting.get()) {
                         val rgb = smallRgb(img); val turn = img.imageInfo.rotationDegrees / 90; val q = tr.kitapocr.core.DocBounds.detect(rgb)?.rotated(turn)
                         val asp = if (turn % 2 == 0) img.width.toFloat() / img.height else img.height.toFloat() / img.width
-                        val ok = steady.feed(q, now); previewView.post { edges = steady.shown; edgeAspect = asp }
+                        val ok = steady.feed(q, now); previewView.post { if (hunting.get()) { edges = steady.shown; edgeAspect = asp } }
                         if (ok) ready.set(true)
                     }
                     if (wantThumb.value && now - lastThumbAt >= 220) {
@@ -307,14 +307,14 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
         if (!running || !live) return@LaunchedEffect
         c.stopOcr(bookId) // canlı modda motor yalnız bu ekrana ayrılır
         var retake: Long? = null // "Tekrar tara": eski sonuç, yenisi gelene kadar silinmez
-        fun arm(ref: FloatArray?) { detector.reset(ref); steady.reset(); edges = null; ready.set(false); forceShot.set(false) }
+        fun arm(ref: FloatArray?) { detector.reset(ref); steady.reset(); edges = null; ready.set(false); forceShot.set(false); hunting.set(true) }
         arm(null)
         var first = true
         try {
             while (isActive) {
                 status = when { doc -> tx("Belgeyi çerçeveye alıp sabit tutun — kenarları bulunca kendisi çeker.", "Put the document in view and hold still — it captures once the edges are found."); retake != null -> tx("Aynı sayfa yeniden taranacak; sabit tutun.", "This page will be scanned again; hold still."); first -> tx("Sayfayı kameraya hizalayıp sabit tutun — otomatik taranacak.", "Line up the page and hold still — it scans automatically."); else -> tx("Sayfayı çevirin; sabitlenince taranacak. Algılamazsa \"Şimdi çek\"e basın.", "Turn the page; it scans once still. If nothing happens, tap \"Capture now\".") }
                 while (isActive && !(imageCapture != null && (ready.get() || forceShot.get()))) delay(100)
-                val atShot = curThumb[0]; edges = null
+                val atShot = curThumb[0]; hunting.set(false); edges = null
                 status = tx("Çekiliyor…", "Capturing…")
                 val f = capture()
                 if (f == null) { delay(700); arm(null); continue }

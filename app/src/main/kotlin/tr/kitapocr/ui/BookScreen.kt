@@ -187,8 +187,8 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (b != null) Text(listOf(b.author, b.publisher, b.year, b.isbn.takeIf { it.isNotBlank() }?.let { "ISBN $it" }).filter { !it.isNullOrBlank() }.joinToString(" · ").ifEmpty { tx("Künye bilgisi yok", "No book details") }, style = MaterialTheme.typography.bodyMedium)
-                    Text(tx("$total sayfa · $done tamamlandı", "$total pages · $done done") + if (errors > 0) tx(" · $errors hata", " · $errors failed") else "", style = MaterialTheme.typography.titleSmall)
+                    if (b != null && !b.doc) Text(listOf(b.author, b.publisher, b.year, b.isbn.takeIf { it.isNotBlank() }?.let { "ISBN $it" }).filter { !it.isNullOrBlank() }.joinToString(" · ").ifEmpty { tx("Künye bilgisi yok", "No book details") }, style = MaterialTheme.typography.bodyMedium)
+                    Text(tx("$total sayfa · $done tamamlandı", "$total ${if (total == 1) "page" else "pages"} · $done done") + if (errors > 0) tx(" · $errors hata", " · $errors failed") else "", style = MaterialTheme.typography.titleSmall)
                     LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, Modifier.fillMaxWidth())
                     busy?.let { Text(it, color = MaterialTheme.colorScheme.primary); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     if (exportProgress >= 0f) { Text(tx("Dışa aktarılıyor…", "Exporting…"), color = MaterialTheme.colorScheme.primary); LinearProgressIndicator(progress = { exportProgress }, Modifier.fillMaxWidth()) }

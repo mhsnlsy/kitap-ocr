@@ -154,7 +154,7 @@ struct TaramaGorunumu: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            HStack { Button(tx("Bitir", "Finish")) { kapat() }; Spacer(); if sayi > 0 { Text(tx("\(sayi) sayfa", "\(sayi) pages")).font(.subheadline.monospacedDigit()) }; Spacer()
+            HStack { Button(tx("Bitir", "Finish")) { kapat() }; Spacer(); if sayi > 0 { Text(tx("\(sayi) sayfa", "\(sayi) page\(sayi == 1 ? "" : "s")")).font(.subheadline.monospacedDigit()) }; Spacer()
                 Button { isik.toggle(); kamera.isik(isik) } label: { Image(systemName: isik ? "bolt.fill" : "bolt.slash") }.disabled(!kamera.isikVar).accessibilityLabel(isik ? tx("Işığı kapat", "Turn light off") : tx("Işığı aç", "Turn light on")) }.padding(.horizontal, 18).frame(height: 48)
             ZStack {
                 Onizleme(oturum: kamera.oturum)
