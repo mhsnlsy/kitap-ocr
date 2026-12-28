@@ -15,10 +15,10 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: actions/cache/restore@v4
-        with: { path: "~/.konan\n~/.gradle/caches\nios/parcalar/indir\nios/parcalar/tess-iphonesimulator\nios/parcalar/tess-iphoneos\nios/parcalar/native\nios/parcalar/ort\nios/parcalar/onnxruntime.xcframework", key: "ios-2-${{ hashFiles('app/src/main/cpp/*', 'ios/hazirla.sh') }}" }
+        with: { path: "~/.konan\n~/.gradle/caches\nios/parcalar/indir\nios/parcalar/tess-iphonesimulator\nios/parcalar/tess-iphoneos\nios/parcalar/native\nios/parcalar/ort\nios/parcalar/onnxruntime.xcframework", key: "ios-2-${{ runner.arch }}-${{ hashFiles('app/src/main/cpp/*', 'ios/hazirla.sh') }}" }
       - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version; which cmake ninja xcodegen || brew install cmake ninja xcodegen
       - run: ios/hazirla.sh simulator
-      - run: ./gradlew :core:iosSimulatorArm64Test || true; grep -ho "<failure message=\"[^>]*" core/build/test-results/iosSimulatorArm64Test/*.xml | head -c 5000
+      - run: T=iosSimulatorArm64Test; [ "$(uname -m)" = x86_64 ] && T=iosX64Test; ./gradlew :core:$T || true; grep -ho "<failure message=\"[^>]*" core/build/test-results/$T/*.xml | head -c 5000
       - run: cd ios && xcodegen generate
       - name: Test
         run: |
@@ -26,7 +26,7 @@ jobs:
           D=$(xcrun simctl create kucuk com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation $(xcrun simctl list runtimes -j | python3 -c "import json,sys;print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['isAvailable'] and r['platform']=='iOS'][-1])"))
           echo "D=$D" >> $GITHUB_ENV; xcrun simctl boot $D
           set -o pipefail
-          TEST_RUNNER_CIKTI=$PWD/cikti xcodebuild test -project ios/KitapOCR.xcodeproj -scheme KitapOCR -destination "id=$D" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO 2>&1 | tee xc.log | grep -E "error:|warning: .*Uygulama|SONUC|SURE|METIN|Test Case|TEST |ORT|ld: |Undefined|XCTAssert" | grep -v "^ld: warning" | sort -u | head -80 || { tail -60 xc.log | cut -c1-600; exit 1; }
+          TEST_RUNNER_CIKTI=$PWD/cikti xcodebuild test -project ios/KitapOCR.xcodeproj -scheme KitapOCR -destination "id=$D" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO ARCHS=$(uname -m) 2>&1 | tee xc.log | grep -E "error:|warning: .*Uygulama|SONUC|SURE|METIN|Test Case|TEST |ORT|ld: |Undefined|XCTAssert" | grep -v "^ld: warning" | sort -u | head -80 || { tail -60 xc.log | cut -c1-600; exit 1; }
       - name: Ekran
         timeout-minutes: 12
         run: |
@@ -58,4 +58,4 @@ jobs:
       - if: always()
         continue-on-error: true
         uses: actions/cache/save@v4
-        with: { path: "~/.konan\n~/.gradle/caches\nios/parcalar/indir\nios/parcalar/tess-iphonesimulator\nios/parcalar/tess-iphoneos\nios/parcalar/native\nios/parcalar/ort\nios/parcalar/onnxruntime.xcframework", key: "ios-2-${{ hashFiles('app/src/main/cpp/*', 'ios/hazirla.sh') }}" }
+        with: { path: "~/.konan\n~/.gradle/caches\nios/parcalar/indir\nios/parcalar/tess-iphonesimulator\nios/parcalar/tess-iphoneos\nios/parcalar/native\nios/parcalar/ort\nios/parcalar/onnxruntime.xcframework", key: "ios-2-${{ runner.arch }}-${{ hashFiles('app/src/main/cpp/*', 'ios/hazirla.sh') }}" }

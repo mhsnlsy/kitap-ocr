@@ -110,7 +110,7 @@ set(TESS_LEGACY
   ${TESS}/src/arch/dotproductavx.cpp)
 list(REMOVE_ITEM TESS_SRCS ${TESS_LEGACY})
 list(APPEND TESS_SRCS ${TESS}/src/arch/dotproduct.cpp ${TESS}/src/arch/intsimdmatrix.cpp ${TESS}/src/arch/simddetect.cpp)
-if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a" OR IOS)
+if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a" OR (IOS AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64"))
   list(APPEND TESS_SRCS ${TESS}/src/arch/dotproductneon.cpp ${TESS}/src/arch/intsimdmatrixneon.cpp)
   set(ARCH_DEFS -DHAVE_NEON)
 endif()

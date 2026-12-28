@@ -6,7 +6,7 @@ plugins {
 kotlin {
     compilerOptions { freeCompilerArgs.add("-Xexpect-actual-classes") }
     jvm { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
-    listOf(iosArm64(), iosSimulatorArm64()).forEach { t ->
+    listOf(iosArm64(), iosSimulatorArm64(), iosX64()).forEach { t ->
         t.binaries.framework { baseName = "KitapCore"; isStatic = true; binaryOption("bundleId", "tr.kitapocr.core") }
     }
     sourceSets {
