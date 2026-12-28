@@ -30,7 +30,7 @@ jobs:
       - name: Ekran
         timeout-minutes: 8
         run: |
-          B=dev.muhsinulusoy.kitapocr; APP=$(find dd/Build/Products -name "KitapOCR.app" | head -1); xcrun simctl install $D "$APP"; mkdir -p o; cp ios/Testler/ornek/{sayfa01,sayfa02,cift1,kivrik1}.jpg o/
+          B=app.papyrio.scan; APP=$(find dd/Build/Products -name "KitapOCR.app" | head -1); xcrun simctl install $D "$APP"; mkdir -p o; cp ios/Testler/ornek/{sayfa01,sayfa02,cift1,kivrik1}.jpg o/
           export SIMCTL_CHILD_ORNEK_KLASOR=$PWD/o SIMCTL_CHILD_ORNEK_FOTO=$PWD/o/cift1.jpg
           cek() { xcrun simctl io $D screenshot --type=png cikti/$1.png; }
           xcrun simctl launch $D $B; sleep 5; cek 1-bos; xcrun simctl terminate $D $B

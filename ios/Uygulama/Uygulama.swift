@@ -2,13 +2,16 @@ import SwiftUI
 
 @main struct KitapOCRUygulamasi: App {
     init() { Ayarlar.kur(); UITableView.appearance().backgroundColor = .clear; if ProcessInfo.processInfo.arguments.contains("-ornek") { Ornek.kur() } }
-    var body: some Scene { WindowGroup { KokGorunum().environmentObject(Depo.ortak).environmentObject(Motor.ortak).tint(Renk.kiremit) } }
+    var body: some Scene { WindowGroup { KokGorunum().environmentObject(Depo.ortak).environmentObject(Motor.ortak).tint(Renk.vurgu) } }
 }
 
+/// Papyrio eReader ile ortak renkler.
 enum Renk {
-    static let kiremit = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.91, green: 0.53, blue: 0.36, alpha: 1) : UIColor(red: 0.66, green: 0.29, blue: 0.14, alpha: 1) })
-    static let zemin = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.07, green: 0.08, blue: 0.11, alpha: 1) : UIColor(red: 0.97, green: 0.95, blue: 0.91, alpha: 1) })
-    static let kart = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.13, green: 0.14, blue: 0.19, alpha: 1) : .white })
+    static let vurgu = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.867, green: 0.733, blue: 0.502, alpha: 1) : UIColor(red: 0.522, green: 0.396, blue: 0.184, alpha: 1) })
+    /// Vurgu renkli düğmenin üstündeki yazı
+    static let vurguUstu = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.169, green: 0.122, blue: 0.031, alpha: 1) : .white })
+    static let zemin = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.075, green: 0.067, blue: 0.063, alpha: 1) : UIColor(red: 0.980, green: 0.969, blue: 0.945, alpha: 1) })
+    static let kart = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.129, green: 0.118, blue: 0.106, alpha: 1) : UIColor(red: 0.945, green: 0.925, blue: 0.886, alpha: 1) })
 }
 
 extension View {
@@ -50,10 +53,10 @@ struct Kitaplik: View {
             Renk.zemin.ignoresSafeArea()
             if depo.kitaplar.isEmpty {
                 VStack(spacing: 14) {
-                    Image(systemName: "book.closed").font(.system(size: 52, weight: .light)).foregroundColor(Renk.kiremit)
+                    Image(systemName: "book.closed").font(.system(size: 52, weight: .light)).foregroundColor(Renk.vurgu)
                     Text("Kâğıt kitabını e-kitaba çevir").font(.title3.weight(.semibold))
                     Text("Sayfaları tara, metin telefonunda okunsun, dipnotları bağlı bir EPUB olarak al.").font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
-                    Button { yeni = true } label: { Text("İlk kitabı ekle").frame(minWidth: 180, minHeight: 32) }.buttonStyle(.borderedProminent).padding(.top, 6)
+                    Button { yeni = true } label: { Text("İlk kitabı ekle").frame(minWidth: 180, minHeight: 32).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent).padding(.top, 6)
                 }.padding(32)
             } else {
                 List {
@@ -73,7 +76,7 @@ struct Kitaplik: View {
     }
     private func satir(_ k: Kitap) -> some View {
         HStack(spacing: 14) {
-            Group { if let s = k.sayfalar.first { Resim(url: depo.dosya(k.id, s.gorsel ?? s.kaynak), kenar: 200).aspectRatio(contentMode: .fill) } else { ZStack { Renk.kiremit.opacity(0.15); Image(systemName: "book").foregroundColor(Renk.kiremit) } } }
+            Group { if let s = k.sayfalar.first { Resim(url: depo.dosya(k.id, s.gorsel ?? s.kaynak), kenar: 200).aspectRatio(contentMode: .fill) } else { ZStack { Renk.vurgu.opacity(0.15); Image(systemName: "book").foregroundColor(Renk.vurgu) } } }
                 .frame(width: 46, height: 66).clipped().cornerRadius(4)
             VStack(alignment: .leading, spacing: 3) {
                 Text(k.ad).font(.headline).lineLimit(2)

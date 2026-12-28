@@ -85,7 +85,7 @@ object PdfWriter {
         // Info
         fun u16(s: String): String = "<FEFF" + s.map { "%04X".fmt(it.code) }.joinToString("") + ">"
         beginObj(5)
-        w("<< /Title ${u16(meta.title)} /Author ${u16(meta.author)} /Producer ${u16("Kitap OCR")} >>\nendobj\n")
+        w("<< /Title ${u16(meta.title)} /Author ${u16(meta.author)} /Producer ${u16("Papyrio Scan")} >>\nendobj\n")
 
         for ((i, p) in pages.withIndex()) {
             val jpg = p.image()

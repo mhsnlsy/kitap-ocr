@@ -2,7 +2,7 @@ name: KitapOCR
 options: { bundleIdPrefix: tr.kitapocr, deploymentTarget: { iOS: "15.0" }, createIntermediateGroups: true }
 settings:
   base:
-    MARKETING_VERSION: "1.6.1"
+    MARKETING_VERSION: "1.7.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     ENABLE_BITCODE: NO
@@ -22,7 +22,7 @@ targets:
       - { framework: parcalar/onnxruntime.xcframework, embed: false }
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.muhsinulusoy.kitapocr
+        PRODUCT_BUNDLE_IDENTIFIER: app.papyrio.scan
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_OBJC_BRIDGING_HEADER: Uygulama/Native.h
         HEADER_SEARCH_PATHS: ["$(inherited)", "$(PROJECT_DIR)/../app/src/main/cpp"]
@@ -33,7 +33,7 @@ targets:
     info:
       path: Uygulama/Info.plist
       properties:
-        CFBundleDisplayName: Kitap OCR
+        CFBundleDisplayName: Papyrio Scan
         CFBundleDevelopmentRegion: tr
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"

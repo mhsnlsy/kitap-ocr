@@ -1,4 +1,6 @@
-# Kitap OCR
+# Papyrio Scan
+
+Papyrio ailesinin kitap tarayıcısı (eski adı: Kitap OCR): kâğıt kitabı dipnotları bağlı EPUB'a çevirir, Papyrio eReader ile okunur.
 
 Android için tamamen çevrimdışı kitap sayısallaştırma uygulaması (Kotlin, Jetpack Compose, Material 3, Türkçe arayüz, AMOLED koyu ve açık tema). Hedef cihaz: Samsung Galaxy S21 FE (arm64).
 

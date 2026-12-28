@@ -22,7 +22,7 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
         default: izinYok()
         }
     }
-    private func izinYok() { sorun = "Kamera izni kapalı. Ayarlar > Kitap OCR bölümünden açabilirsiniz." }
+    private func izinYok() { sorun = "Kamera izni kapalı. Ayarlar > Papyrio Scan bölümünden açabilirsiniz." }
     private func kur(_ barkodlu: Bool) { kuyruk.async { [self] in
         if !oturum.inputs.isEmpty { oturum.startRunning(); return }
         guard let a = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back), let g = try? AVCaptureDeviceInput(device: a) else { DispatchQueue.main.async { self.sorun = "Bu aygıtta kullanılabilir kamera yok." }; return }
@@ -140,11 +140,11 @@ struct TaramaGorunumu: View {
                     if tekrar { Button { kimlikler.forEach { k in depo.degistir(kitap, k) { $0.tekrar = nil; $0.tekrarDegil = true } }; devam() } label: { Text("Tekrar değil, ekle").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.bordered) }
                     HStack(spacing: 12) {
                         Button { yenile = kimlikler.first; sayi -= kimlikler.count; siradaki(ayni: true) } label: { Text("Tekrar tara").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
-                        Button { devam() } label: { Text("Devam et").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.borderedProminent)
+                        Button { devam() } label: { Text("Devam et").frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
                     }
-                } else { Button { cek() } label: { Text("Şimdi çek").frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.borderedProminent).disabled(asama != .bekliyor || kamera.sorun != nil) }
+                } else { Button { cek() } label: { Text("Şimdi çek").frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent).disabled(asama != .bekliyor || kamera.sorun != nil) }
             }.padding(16)
-        }.background(Color.black.ignoresSafeArea()).foregroundColor(.white).environment(\.colorScheme, .dark).tint(Renk.kiremit)
+        }.background(Color.black.ignoresSafeArea()).foregroundColor(.white).environment(\.colorScheme, .dark).tint(Renk.vurgu)
         .onAppear { Motor.ortak.durdur(); UIApplication.shared.isIdleTimerDisabled = true; kamera.hazir = { if asama == .bekliyor { cek() } }; kamera.ac(); kamera.bekle(ayni: true); if Ornek.sahteFoto != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { cek() } } }
         .onDisappear { kamera.isik(false); kamera.kapat(); UIApplication.shared.isIdleTimerDisabled = false }
         .onChange(of: evre) { if $0 == .active { kamera.ac() } }

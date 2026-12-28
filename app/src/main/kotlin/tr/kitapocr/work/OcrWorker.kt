@@ -27,7 +27,7 @@ class OcrWorker(private val ctx: Context, params: WorkerParameters) : CoroutineW
             mgr.createNotificationChannel(NotificationChannel(CHANNEL, "OCR işlemleri", NotificationManager.IMPORTANCE_LOW))
         return NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Kitap OCR")
+            .setContentTitle("Papyrio Scan")
             .setContentText(text)
             .setOngoing(true).setOnlyAlertOnce(true)
             .setProgress(total, done, total == 0)

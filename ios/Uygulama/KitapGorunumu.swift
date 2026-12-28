@@ -52,7 +52,7 @@ struct KitapGorunumu: View {
             VStack(alignment: .leading, spacing: 14) {
                 let kunyeYazi = [k.yazar, k.yayinevi, k.yil].filter { !$0.isEmpty }.joined(separator: ", ")
                 if !kunyeYazi.isEmpty { Text(kunyeYazi).font(.subheadline).foregroundColor(.secondary) }
-                Button { tara = true } label: { Label("Sayfa tara", systemImage: "camera.viewfinder").font(.headline).frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.borderedProminent)
+                Button { tara = true } label: { Label("Sayfa tara", systemImage: "camera.viewfinder").font(.headline).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
                 if k.tamam > 0 {
                     HStack(spacing: 10) {
                         cikti("EPUB al", "book", k) { [try Cikti.dosyaYaz($0, "epub", Cikti.epub($0))] }
@@ -85,7 +85,7 @@ struct KitapGorunumu: View {
             VStack(alignment: .leading, spacing: 5) {
                 Resim(url: depo.dosya(id, s.gorsel ?? s.kaynak), kenar: 360).aspectRatio(0.72, contentMode: .fill).frame(minWidth: 0, maxWidth: .infinity).clipped().cornerRadius(6)
                     .overlay(alignment: .center) { if s.durum == .okunuyor { ProgressView().padding(10).background(.regularMaterial, in: Circle()) } }
-                HStack(spacing: 4) { Text("\(i + 1)").font(.caption.weight(.semibold)).foregroundColor(.primary); Text(etiket(s)).font(.caption2).foregroundColor(s.uyari != nil || s.durum == .hata || s.tekrar != nil ? Renk.kiremit : .secondary).lineLimit(1) }
+                HStack(spacing: 4) { Text("\(i + 1)").font(.caption.weight(.semibold)).foregroundColor(.primary); Text(etiket(s)).font(.caption2).foregroundColor(s.uyari != nil || s.durum == .hata || s.tekrar != nil ? Renk.vurgu : .secondary).lineLimit(1) }
             }
         }.contextMenu { islemler(k, i, s) }
     }
@@ -172,7 +172,7 @@ struct SayfaGorunumu: View {
                 ScrollView { VStack(alignment: .leading, spacing: 14) {
                     Resim(url: depo.dosya(kitap, s.gorsel ?? s.kaynak), kenar: 1600).aspectRatio(s.en > 0 ? CGFloat(s.en) / CGFloat(s.boy) : 0.7, contentMode: .fit).overlay { if goster && s.durum == .tamam { KutuKatmani(kutular: kutular) } }.cornerRadius(6)
                     Toggle("Okunan kelimeleri göster", isOn: $goster).font(.subheadline)
-                    if let u = s.uyari { Label(u, systemImage: "hand.raised").font(.subheadline).foregroundColor(Renk.kiremit) }
+                    if let u = s.uyari { Label(u, systemImage: "hand.raised").font(.subheadline).foregroundColor(Renk.vurgu) }
                     if let h = s.hata { Label(h, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundColor(.red) }
                     if s.dusuk > 0 { Text("Turuncu işaretli \(s.dusuk) kelime emin olunmadan okundu; metinde kontrol edin.").font(.footnote).foregroundColor(.secondary) }
                     TextEditor(text: $metin).focused($yaziyor).font(.system(.body, design: .serif)).frame(minHeight: 340).padding(8).background(Renk.kart).cornerRadius(8).accessibilityLabel("Sayfa metni")
