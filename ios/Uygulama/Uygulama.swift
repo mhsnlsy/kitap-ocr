@@ -10,6 +10,8 @@ enum Renk {
     static let vurgu = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.867, green: 0.733, blue: 0.502, alpha: 1) : UIColor(red: 0.522, green: 0.396, blue: 0.184, alpha: 1) })
     /// Vurgu renkli düğmenin üstündeki yazı
     static let vurguUstu = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.169, green: 0.122, blue: 0.031, alpha: 1) : .white })
+    /// Belge çerçevesi (fotoğraf üstünde, her iki görünümde)
+    static let kenar = Color(red: 0.867, green: 0.733, blue: 0.502)
     static let zemin = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.075, green: 0.067, blue: 0.063, alpha: 1) : UIColor(red: 0.980, green: 0.969, blue: 0.945, alpha: 1) })
     static let kart = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.129, green: 0.118, blue: 0.106, alpha: 1) : UIColor(red: 0.945, green: 0.925, blue: 0.886, alpha: 1) })
 }
@@ -30,6 +32,7 @@ struct KokGorunum: View {
         if let e = Ornek.ekran, let k = depo.kitaplar.first {
             switch e {
             case "sayfa": NavigationView { SayfaGorunumu(kitap: k.id, sayfa: k.sayfalar[0].id) }.navigationViewStyle(.stack)
+            case "kirp": KirpmaGorunumu(kitap: k.id, sayfa: k.sayfalar[0].id)
             case "tara": TaramaGorunumu(kitap: k.id)
             case "ayar": AyarGorunumu()
             case "kunye": Kunye(kitap: k)
@@ -61,6 +64,7 @@ struct Kitaplik: View {
                     Image(systemName: "book.closed").font(.system(size: 52, weight: .light)).foregroundColor(Renk.vurgu)
                     Text(tx("Kâğıt kitabını e-kitaba çevir", "Turn your paper book into an e-book")).font(.title3.weight(.semibold))
                     Text(tx("Sayfaları tara, metin telefonunda okunsun, dipnotları bağlı bir EPUB olarak al.", "Scan the pages, let your phone read them, and get an EPUB with working footnotes.")).font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
+                    Button { belgeAc() } label: { Label(tx("Tek sayfa tara", "Scan a single page"), systemImage: "doc.viewfinder").frame(minWidth: 180, minHeight: 32) }.buttonStyle(.bordered)
                     Button { yeni = true } label: { Text(tx("İlk kitabı ekle", "Add your first book")).frame(minWidth: 180, minHeight: 32).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent).padding(.top, 6)
                 }.padding(32)
             } else {
@@ -74,10 +78,17 @@ struct Kitaplik: View {
         .navigationTitle(tx("Kitaplarım", "My books"))
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) { Button { ayar = true } label: { Image(systemName: "gearshape") }.accessibilityLabel(tx("Ayarlar", "Settings")) }
+            ToolbarItem(placement: .navigationBarTrailing) { Button { belgeAc() } label: { Image(systemName: "doc.viewfinder") }.accessibilityLabel(tx("Tek sayfa tara", "Scan a single page")) }
             ToolbarItem(placement: .navigationBarTrailing) { Button { yeni = true } label: { Image(systemName: "plus") }.accessibilityLabel(tx("Kitap ekle", "Add book")) }
         }
         .sheet(isPresented: $yeni) { Kunye(kitap: nil) { ac = $0 } }
         .sheet(isPresented: $ayar) { AyarGorunumu() }
+    }
+    /// Yeni belge açar; belge sayfası kamerayı kendisi başlatır.
+    private func belgeAc() {
+        let f = DateFormatter(); f.dateStyle = .short; f.timeStyle = .short
+        var k = Kitap(ad: tx("Belge", "Document") + " " + f.string(from: Date())); k.belge = true; k.dil = Dil.telefon; depo.ekle(k)
+        DispatchQueue.main.async { ac = k.id }
     }
     private func satir(_ k: Kitap) -> some View {
         HStack(spacing: 14) {

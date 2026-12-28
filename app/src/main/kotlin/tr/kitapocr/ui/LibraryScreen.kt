@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Settings
@@ -87,6 +88,8 @@ fun LibraryScreen(c: AppContainer, nav: NavController) {
                     FilledTonalButton({ picker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "application/pdf")) }, Modifier.weight(1f).height(56.dp)) {
                         Icon(Icons.Default.FileUpload, null); Spacer(Modifier.width(8.dp)); Text(tx("Dosya aktar", "Import files")) }
                 }
+                FilledTonalButton({ scope.launch { nav.navigate("scan/" + c.repo.createBook(tx("Belge", "Document") + " " + formatDate(System.currentTimeMillis()), "", "", "", phoneBookLanguage, doc = true)) } }, Modifier.fillMaxWidth().padding(top = 10.dp).height(56.dp)) {
+                    Icon(Icons.Default.DocumentScanner, null); Spacer(Modifier.width(8.dp)); Text(tx("Tek sayfa tara", "Scan a single page")) }
             }
             busy?.let { item { Text(it, color = MaterialTheme.colorScheme.primary) ; LinearProgressIndicator(Modifier.fillMaxWidth()) } }
             if (books.isEmpty()) item {

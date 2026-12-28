@@ -30,7 +30,7 @@ private class IosNet(private val n: NativeNet) : TextNet {
 }
 
 /** Bir fotoğraftan çıkan sayfa(lar): dönüş, ayırma, düzleştirme uygulanmış. */
-class PreparedPages(val images: List<RasterImage>, /** Çift sayfada düzleştirme öncesi yarılar; yoksa boş. */ val halves: List<RasterImage>, val notes: List<String>, val quarters: Int)
+class PreparedPages(val images: List<RasterImage>, /** Çift sayfada düzleştirme öncesi yarılar; yoksa boş. */ val halves: List<RasterImage>, val notes: List<String>, val quarters: Int, /** Belgenin köşeleri (döndürülmüş kaynağa göre). */ val crop: String? = null)
 
 class PdfWord(val text: String, val x: Double, val baseline: Double, val size: Double, val scaleX: Double)
 
@@ -46,12 +46,17 @@ class IosEngine(net: NativeNet, private val tess: NativeTess) {
 
     /** [spread]: 0 otomatik, 1 hiç ayırma, 2 mutlaka ayır. */
     @Throws(Throwable::class)
-    fun prepare(src: RasterImage, orient: Boolean, spread: Int, flatten: Boolean, finger: Boolean): PreparedPages {
+    fun prepare(src: RasterImage, orient: Boolean, spread: Int, flatten: Boolean, finger: Boolean, doc: Boolean, crop: String?): PreparedPages {
         var img = src; var q = 0
         if (orient) { val m = 1600f / maxOf(img.width, img.height); val small = if (m < 1) img.resize((img.width * m).toInt(), (img.height * m).toInt()) else img
             q = Orientation.detect(paddle, small).quarters; if (q != 0) img = Orientation.rotateCw(img, q) }
-        var map: TextMap? = paddle.textMap(img, 1600)
-        val s = if (spread == 1) null else PagePrep.findSplit(img, map!!) ?: if (spread == 2) PagePrep.middle(img) else null
+        var map: TextMap? = paddle.textMap(img, 1600); var used: String? = null; var lost = false
+        val cutting = crop != "-" && (doc || crop != null)
+        if (cutting) {
+            val e = Quad.decode(crop) ?: DocBounds.detect(img, LineTracer.trace(map!!, img.width, img.height))
+            if (e != null) { used = e.encode(); map = null; img = DocBounds.rectify(img, e, 3200); map = paddle.textMap(img, 1600) } else lost = true
+        }
+        val s = if (spread == 1 || doc || cutting) null else PagePrep.findSplit(img, map!!) ?: if (spread == 2) PagePrep.middle(img) else null
         val parts = if (s == null) listOf(img) else { map = null; listOf(PagePrep.half(img, s, false), PagePrep.half(img, s, true)) }
         val notes = ArrayList<String>()
         val out = parts.map { p ->
@@ -61,7 +66,7 @@ class IosEngine(net: NativeNet, private val tess: NativeTess) {
                 r.image
             }
         }
-        return PreparedPages(out, if (parts.size > 1) parts else emptyList(), notes, q)
+        return PreparedPages(out, if (parts.size > 1) parts else emptyList(), if (lost && notes.all { it.isEmpty() }) notes.map { "kenar" } else notes, q, used)
     }
 
     /** [mode]: 0 karma, 1 yalnız Paddle, 2 yalnız Tesseract. */
@@ -101,6 +106,20 @@ object IosCore {
     fun thumb(luma: NSData, w: Int, h: Int): FloatArray = FrameDiff.thumbLuma(luma.toBytes(), w, h)
     fun isbn(raw: String): String? = Isbn.normalize(raw)
     fun lexiconAvailable(lang: String): Boolean = BookLang.with(lang) { Lexicon.available }
+    /** Kamera karesinden (satır dolgusu olmayan RGB, küçük) belge köşeleri; [quarters] kadar saat yönünde döndürülmüş. */
+    fun edges(rgb: NSData, w: Int, h: Int, quarters: Int): Quad? = DocBounds.detect(RasterImage(w, h, rgb.toBytes()))?.rotated(quarters)
+    fun edgesOf(img: RasterImage): String? = DocBounds.detect(img)?.encode()
+    fun corners(crop: String?): List<Double> = (Quad.decode(crop) ?: Quad.FULL).p.map { it.toDouble() }
+    /** Köşelerden kırpma bilgisi; geçersiz (kesişen) köşelerde null, bütün görüntüde "-". */
+    fun cropOf(p: List<Double>): String? = Quad(FloatArray(8) { p[it].toFloat() }).let { if (!it.valid()) null else if (it.distance(Quad.FULL) < .005f) "-" else it.encode() }
+    fun rotateCrop(crop: String?, quarters: Int): String? = Quad.decode(crop)?.rotated(quarters)?.encode() ?: crop
+
+    /** Sayfa görüntüsü + görünmez (seçilebilir, aranabilir) metinli PDF. [images] JPEG. */
+    @Throws(Throwable::class)
+    fun imagePdf(lang: String, title: String, author: String, images: List<NSData>, jsons: List<String>, ws: List<Int>, hs: List<Int>): NSData {
+        val pages = images.mapIndexed { i, d -> ExportPage(i, ws[i], hs[i], "jpg", decode(jsons[i])?.words.orEmpty(), "") { d.toBytes() } }
+        val b = ByteBuf(); PdfWriter.write(b, meta(lang, title, author, "", "", ""), pages, withText = true); return b.toByteArray().toData()
+    }
     fun language(isbn: String): String? = Isbn.language(isbn)
     fun detectLanguage(text: String): String? = BookLang.detect(text)
     fun majority(current: String, langs: List<String>, words: List<Int>): String = BookLang.majority(current, langs.zip(words))

@@ -9,6 +9,11 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
     @Published var isikVar = false
     var hazir: (() -> Void)?        // sayfa yeni ve sabit (ana iş parçacığı)
     var barkod: ((String) -> Void)?
+    /// Belge kipi: çerçeve için köşeler (0..1, dik önizlemeye göre) ve önizleme oranı
+    var belge = false
+    @Published var kose: [CGPoint]?
+    @Published var oran: CGFloat = 0.75
+    private let sabit = SteadyQuad(needMs: 700, tol: 0.014)
     private let foto = AVCapturePhotoOutput(), kuyruk = DispatchQueue(label: "kamera"), kare = DispatchQueue(label: "kamera.kare")
     private let algila = PageTurnDetector(stableNeeded: 4)
     private var aygit: AVCaptureDevice?, son: KotlinFloatArray?, sonZaman = 0.0, izle = false
@@ -41,7 +46,7 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
     func isik(_ a: Bool) { kuyruk.async { guard let d = self.aygit, d.hasTorch, (try? d.lockForConfiguration()) != nil else { return }; d.torchMode = a ? .on : .off; d.unlockForConfiguration() } }
 
     /// Yeni sayfa beklemeye başlar; `ayni` doğruysa hareket aranmaz (ilk sayfa, yeniden tarama).
-    func bekle(ayni: Bool) { kare.async { self.algila.reset(reference: ayni ? nil : self.cekilen); self.izle = true } }
+    func bekle(ayni: Bool) { kare.async { self.algila.reset(reference: ayni ? nil : self.cekilen); self.sabit.reset(); self.izle = true }; kose = nil }
     func birak() { kare.async { self.izle = false } }
     private var cekilen: KotlinFloatArray?
 
@@ -64,8 +69,22 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
         let kw = w / 4, kh = h / 4; var d = Data(count: kw * kh); let k = a.assumingMemoryBound(to: UInt8.self)
         d.withUnsafeMutableBytes { q in let o = q.bindMemory(to: UInt8.self); for y in 0..<kh { let r = k + y * 4 * s; for x in 0..<kw { o[y * kw + x] = r[x * 4] } } }
         let kucuk = IosCore.shared.thumb(luma: d, w: Int32(kw), h: Int32(kh)); son = kucuk
+        if belge { guard izle else { return }; if belgeBak(p, k, w, h, s, t) { izle = false; DispatchQueue.main.async { self.hazir?() } }; return }
         guard izle, algila.feed(t: kucuk) else { return }
         izle = false; DispatchQueue.main.async { self.hazir?() }
+    }
+    /// Karede belge kenarlarını arar; sabit ve belirginse true. Kareler yatay gelir, köşeler dik görüntüye çevrilir.
+    private func belgeBak(_ p: CVPixelBuffer, _ y: UnsafeMutablePointer<UInt8>, _ w: Int, _ h: Int, _ s: Int, _ t: Double) -> Bool {
+        guard let c0 = CVPixelBufferGetBaseAddressOfPlane(p, 1) else { return false }
+        let c = c0.assumingMemoryBound(to: UInt8.self), cs = CVPixelBufferGetBytesPerRowOfPlane(p, 1), a = max(1, max(w, h) / 520), kw = w / a, kh = h / a
+        var d = Data(count: kw * kh * 3)
+        d.withUnsafeMutableBytes { q in let o = q.bindMemory(to: UInt8.self)
+            for j in 0..<kh { for i in 0..<kw { let x = i * a, v = j * a; let l = Float(y[v * s + x]); let e = (v / 2) * cs + (x / 2) * 2; let u = Float(c[e]) - 128, r = Float(c[e + 1]) - 128; let n = (j * kw + i) * 3
+                o[n] = UInt8(max(0, min(255, l + 1.402 * r))); o[n + 1] = UInt8(max(0, min(255, l - 0.344 * u - 0.714 * r))); o[n + 2] = UInt8(max(0, min(255, l + 1.772 * u))) } } }
+        let q = IosCore.shared.edges(rgb: d, w: Int32(kw), h: Int32(kh), quarters: w > h ? 1 : 0); let tamam = sabit.feed(q: q, now: Int64(t * 1000))
+        let g = sabit.shown.map { m in (0..<4).map { CGPoint(x: CGFloat(m.p.get(index: Int32($0 * 2))), y: CGFloat(m.p.get(index: Int32($0 * 2 + 1)))) } }; let r = CGFloat(min(w, h)) / CGFloat(max(w, h))
+        DispatchQueue.main.async { self.kose = g; self.oran = r }
+        return tamam
     }
     func metadataOutput(_ o: AVCaptureMetadataOutput, didOutput m: [AVMetadataObject], from c: AVCaptureConnection) { for x in m { if let v = (x as? AVMetadataMachineReadableCodeObject)?.stringValue, let i = IosKopru.isbn(v) { barkod?(i); barkod = nil; return } } }
 }
@@ -89,6 +108,13 @@ struct BarkodGorunumu: View {
     }
 }
 
+struct KoseCizgisi: View {
+    let kose: [CGPoint]
+    var body: some View { GeometryReader { g in
+        let y = Path { p in for (i, k) in kose.enumerated() { let n = CGPoint(x: k.x * g.size.width, y: k.y * g.size.height); if i == 0 { p.move(to: n) } else { p.addLine(to: n) } }; p.closeSubpath() }
+        ZStack { y.fill(Renk.kenar.opacity(0.22)); y.stroke(Renk.kenar, style: StrokeStyle(lineWidth: 3, lineJoin: .round)) } } }
+}
+
 /// Canlı tarama: sayfa sabitlenince çeker, okur, sonucu kullanıcı onaylayana kadar gösterir.
 struct TaramaGorunumu: View {
     let kitap: UUID
@@ -107,13 +133,14 @@ struct TaramaGorunumu: View {
     @State private var isik = false
     @State private var sayi = 0
 
+    private var belge: Bool { depo.kitap(kitap)?.belgeMi ?? false }
     private var sayfalar: [Sayfa] { kimlikler.compactMap { depo.sayfa(kitap, $0) } }
     private var tekrar: Bool { asama == .sonuc && sayfalar.contains { $0.tekrar != nil } }
     private var sorunlu: Bool { hata != nil || tekrar || sayfalar.contains { $0.uyari != nil || $0.dusuk >= 3 || $0.kelime < 5 } }
     private var durum: String {
         if let s = kamera.sorun { return s }
         switch asama {
-        case .bekliyor: return yenile != nil ? tx("Aynı sayfayı sabit tutun", "Hold the same page still") : sayi == 0 ? tx("Sayfayı hizalayıp sabit tutun, kendisi çeker", "Line up the page and hold still; it captures itself") : tx("Sayfayı çevirin", "Turn the page")
+        case .bekliyor: if belge { return tx("Belgeyi çerçeveye alıp sabit tutun, kenarları bulunca kendisi çeker", "Put the document in view and hold still; it captures once the edges are found") }; return yenile != nil ? tx("Aynı sayfayı sabit tutun", "Hold the same page still") : sayi == 0 ? tx("Sayfayı hizalayıp sabit tutun, kendisi çeker", "Line up the page and hold still; it captures itself") : tx("Sayfayı çevirin", "Turn the page")
         case .cekiyor: return tx("Çekiliyor, kıpırdatmayın", "Capturing, hold still")
         case .okuyor: return tx("Okunuyor", "Reading")
         case .sonuc:
@@ -131,6 +158,7 @@ struct TaramaGorunumu: View {
                 Button { isik.toggle(); kamera.isik(isik) } label: { Image(systemName: isik ? "bolt.fill" : "bolt.slash") }.disabled(!kamera.isikVar).accessibilityLabel(isik ? tx("Işığı kapat", "Turn light off") : tx("Işığı aç", "Turn light on")) }.padding(.horizontal, 18).frame(height: 48)
             ZStack {
                 Onizleme(oturum: kamera.oturum)
+                if let k = kamera.kose, resimler.isEmpty { KoseCizgisi(kose: k).aspectRatio(kamera.oran, contentMode: .fit).allowsHitTesting(false) }
                 if !resimler.isEmpty { Color.black; HStack(spacing: 4) { ForEach(resimler.indices, id: \.self) { i in Image(uiImage: resimler[i]).resizable().aspectRatio(contentMode: .fit).overlay { KutuKatmani(kutular: kutular[i] ?? [], bitti: asama == .sonuc) } } } }
             }.clipped()
             VStack(spacing: 12) {
@@ -140,13 +168,13 @@ struct TaramaGorunumu: View {
                     if tekrar { Button { kimlikler.forEach { k in depo.degistir(kitap, k) { $0.tekrar = nil; $0.tekrarDegil = true } }; devam() } label: { Text(tx("Tekrar değil, ekle", "Not a duplicate, add")).frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.bordered) }
                     HStack(spacing: 12) {
                         Button { yenile = kimlikler.first; sayi -= kimlikler.count; siradaki(ayni: true) } label: { Text(tx("Tekrar tara", "Scan again")).frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
-                        Button { devam() } label: { Text(tx("Devam et", "Continue")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
+                        Button { if belge { kapat() } else { devam() } } label: { Text(belge ? tx("Bitti", "Done") : tx("Devam et", "Continue")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
                     }
                 } else if kamera.sorun != nil { Button { if AVCaptureDevice.authorizationStatus(for: .video) == .denied, let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } else { kapat() } } label: { Text(AVCaptureDevice.authorizationStatus(for: .video) == .denied ? tx("Ayarları aç", "Open Settings") : tx("Kapat", "Close")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
                 } else { Button { cek() } label: { Text(tx("Şimdi çek", "Capture now")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(asama == .bekliyor ? Renk.vurguUstu : .white.opacity(0.6)) }.buttonStyle(.borderedProminent).disabled(asama != .bekliyor || kamera.sorun != nil) }
             }.padding(16)
         }.background(Color.black.ignoresSafeArea()).foregroundColor(.white).environment(\.colorScheme, .dark).tint(Renk.vurgu)
-        .onAppear { Motor.ortak.durdur(); UIApplication.shared.isIdleTimerDisabled = true; kamera.hazir = { if asama == .bekliyor { cek() } }; kamera.ac(); kamera.bekle(ayni: true); if Ornek.sahteFoto != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { cek() } } }
+        .onAppear { kamera.belge = belge; Motor.ortak.durdur(); UIApplication.shared.isIdleTimerDisabled = true; kamera.hazir = { if asama == .bekliyor { cek() } }; kamera.ac(); kamera.bekle(ayni: true); if Ornek.sahteFoto != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { cek() } } }
         .onDisappear { kamera.isik(false); kamera.kapat(); UIApplication.shared.isIdleTimerDisabled = false }
         .onChange(of: evre) { if $0 == .active { kamera.ac() } }
     }

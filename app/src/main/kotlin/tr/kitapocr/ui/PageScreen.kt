@@ -54,7 +54,7 @@ fun parseWords(json: String?): List<WordBox> =
 @Composable
 fun PageScreen(c: AppContainer, nav: NavController, pageId: Long) {
     val page by c.repo.page(pageId).collectAsState(null)
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope(); val ctx = androidx.compose.ui.platform.LocalContext.current
     val p = page
     var showBoxes by remember { mutableStateOf(true) }
     var engine by remember { mutableStateOf(c.prefs.engine) }
@@ -83,6 +83,10 @@ fun PageScreen(c: AppContainer, nav: NavController, pageId: Long) {
             progress?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth()) }
             err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ nav.navigate("crop/${p.id}") }, Modifier.weight(1f), enabled = progress == null) { Text(tx("Kenarları düzelt", "Adjust edges")) }
+                OutlinedButton({ scope.launch { saveImages(ctx, c, listOf(p), tx("Sayfa ${p.position + 1}", "Page ${p.position + 1}")) } }, Modifier.weight(1f)) { Text(tx("Görsel olarak kaydet", "Save as image")) }
+            }
             Text(tx("Bu sayfayı yeniden tanıma motoru", "Engine for reading this page again"), style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 EngineChoice.entries.forEach { e -> FilterChip(engine == e, { engine = e }, label = { Text(e.name.lowercase().replaceFirstChar { it.uppercase() }) }) }

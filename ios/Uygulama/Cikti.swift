@@ -37,6 +37,12 @@ enum Cikti {
             }
         }
     }
+    /// Sayfa görüntüsü ve altında aranabilir metin (belge taraması için).
+    static func gorselPdf(_ b: Kitap) throws -> Data {
+        let s = sayfalar(b); let g = try s.map { p -> Data in guard let d = jpeg(b, p) else { throw Motor.Hata.goruntu }; return d }
+        return try IosCore.shared.imagePdf(lang: b.kitapDili, title: b.ad, author: b.yazar, images: g, jsons: s.map { json(b, $0) ?? "" }, ws: s.map { KotlinInt(int: Int32($0.en)) }, hs: s.map { KotlinInt(int: Int32($0.boy)) })
+    }
+    static func jpeg(_ b: Kitap, _ s: Sayfa) -> Data? { guard let c = Goruntu.oku(Depo.ortak.dosya(b.id, s.gorsel ?? s.kaynak), kenar: 5000) else { return nil }; return UIImage(cgImage: c).jpegData(compressionQuality: 0.9) }
     static func metin(_ b: Kitap) -> Data { let s = sayfalar(b); return Data(IosCore.shared.plainText(lang: b.kitapDili, texts: s.map { $0.gecerliMetin }, automatic: s.map { KotlinBoolean(value: $0.duzeltilmis == nil) }).utf8) }
 
     static func dosyaYaz(_ b: Kitap, _ uz: String, _ d: Data) throws -> URL {

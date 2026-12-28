@@ -66,7 +66,7 @@ final class Motor: ObservableObject {
         let ayir: Int32 = s.yari != nil || s.duzeltilmis != nil ? 1 : (s.ayirma != 0 ? Int32(s.ayirma) : (Ayarlar.ayir ? 0 : 1))
         let duz = Ayarlar.duz && s.duzlestirme, parmak = Ayarlar.parmak && s.duzlestirme, yon = Ayarlar.yon && !s.elleDondu && s.yari == nil
         let numara = Ayarlar.numara, mod = Int32(Ayarlar.motor)
-        let otomatik = kitap.dilOtomatik; var dil = kitap.kitapDili
+        let belge = kitap.belgeMi; let otomatik = kitap.dilOtomatik; var dil = kitap.kitapDili
         kuyruk.async {
             var kimlikler = [sid]
             do {
@@ -74,9 +74,9 @@ final class Motor: ObservableObject {
                     let m = try self.motor(); let t0 = CACurrentMediaTime()
                     let eski = ProcessInfo.processInfo.physicalMemory < 2_800_000_000
                     let yatay = (Goruntu.oku(kaynak, kenar: 64)).map { $0.width > $0.height } ?? false
-                    guard let g = Goruntu.oku(kaynak, kenar: ayir != 1 && yatay ? (eski ? 3000 : 3800) : (eski ? 2200 : 2800)), var ham = Goruntu.ham(g, m) else { throw Hata.goruntu }
+                    guard let g = Goruntu.oku(kaynak, kenar: ayir != 1 && yatay || belge || s.kirpma != nil ? (eski ? 3000 : 3800) : (eski ? 2200 : 2800)), var ham = Goruntu.ham(g, m) else { throw Hata.goruntu }
                     if s.ceyrek != 0 { ham = IosCore.shared.rotated(img: ham, quarters: Int32(s.ceyrek)) }
-                    let h = try m.prepare(src: ham, orient: yon, spread: ayir, flatten: duz, finger: parmak)
+                    let h = try m.prepare(src: ham, orient: yon, spread: ayir, flatten: duz, finger: parmak, doc: belge, crop: s.kirpma)
                     let resimler = h.images.compactMap { Goruntu.resim($0) }
                     guard resimler.count == h.images.count else { throw Hata.goruntu }
                     let veriler = resimler.map { $0.jpegData(compressionQuality: 0.9) ?? Data() }
@@ -95,9 +95,9 @@ final class Motor: ObservableObject {
                             try? v.write(to: depo.dosya(k, ad), options: .atomic)
                             let eski = depo.sayfa(k, id)?.gorsel
                             depo.degistir(k, id) {
-                                $0.gorsel = ad; $0.en = Int(r.width); $0.boy = Int(r.height); $0.uyari = h.notes[i].isEmpty ? nil : tx("Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin.", "A finger covers part of the text, which cannot be read. Capture this page again.")
+                                $0.gorsel = ad; $0.en = Int(r.width); $0.boy = Int(r.height); $0.uyari = h.notes[i].isEmpty ? nil : h.notes[i] == "kenar" ? tx("Belgenin kenarları bulunamadı, fotoğrafın tamamı kullanıldı. Köşeleri \"Kenarları düzelt\" ile ayarlayabilirsiniz.", "The edges of the document were not found, so the whole photo was used. You can set the corners with \"Adjust edges\".") : tx("Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin.", "A finger covers part of the text, which cannot be read. Capture this page again.")
                                 if veriler.count == 2 { let y = "yari_\(id).jpg"; try? yarilar[i].write(to: depo.dosya(k, y), options: .atomic); $0.yari = y; $0.ceyrek = 0; $0.elleDondu = true }
-                                else { $0.ceyrek = (s.ceyrek + Int(h.quarters)) % 4; if h.quarters != 0 { $0.elleDondu = true } }
+                                else { if let c = h.crop { $0.kirpma = c }; $0.ceyrek = (s.ceyrek + Int(h.quarters)) % 4; if h.quarters != 0 { $0.elleDondu = true } }
                             }
                             if let e = eski { try? FileManager.default.removeItem(at: depo.dosya(k, e)) }
                         }

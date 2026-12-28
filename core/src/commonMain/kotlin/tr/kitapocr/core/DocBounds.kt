@@ -42,6 +42,21 @@ class Quad(val p: FloatArray, val score: Float = 1f) {
     }
 }
 
+/** Canlı önizlemede çerçeve: titremeyi yumuşatır, belge yeterince uzun süre aynı yerde ve kenarları belirginse çekime izin verir. */
+class SteadyQuad(private val needMs: Long = 700, private val tol: Float = .014f) {
+    var shown: Quad? = null; private set
+    private var ref: Quad? = null; private var since = 0L; private var hits = 0; private var miss = 0
+    fun reset() = locked(this) { shown = null; ref = null; hits = 0; miss = 0 }
+    fun feed(q: Quad?, now: Long): Boolean = locked(this) {
+        if (q == null) { if (++miss > 2) { shown = null; ref = null; hits = 0 }; return@locked false }
+        miss = 0; val s = shown
+        shown = if (s == null || s.distance(q) > .06f) q else Quad(FloatArray(8) { s.p[it] * .5f + q.p[it] * .5f }, q.score)
+        val r = ref
+        if (r == null || r.distance(q) > tol) { ref = q; since = now; hits = 1 } else hits++
+        hits >= 4 && now - since >= needMs && q.score >= .7f
+    }
+}
+
 /** Fotoğraftaki belgenin kenarlarını bulur ve belgeyi düz dikdörtgene çevirir. */
 object DocBounds {
     private const val SIDE = 480
@@ -84,11 +99,6 @@ object DocBounds {
         if (bb > 0 && bf < .8f || bf < .55f) return null
         refine(img, q, 1f / tk)
         return Quad(FloatArray(8) { (q[it] / (if (it % 2 == 0) img.width else img.height)).coerceIn(0f, 1f) }, bq)
-    }
-
-    internal fun debug(img: RasterImage, p: FloatArray): String {
-        val k = SIDE.toFloat() / max(img.width, img.height); val s = shrink(img, k); val g = gradients(s); val q = FloatArray(8) { p[it] * (if (it % 2 == 0) s.width else s.height) }; val (hor, ver) = lines(g)
-        return "cut=${g.cut} hor=${hor.size} ver=${ver.size} " + (0..3).joinToString(" | ") { i -> val j = (i + 1) % 4; val f = side(g, q[i * 2], q[i * 2 + 1], q[j * 2], q[j * 2 + 1]); val near = (if (i % 2 == 0) hor else ver).minOf { l -> max(abs(l.c * q[i * 2] + l.s * q[i * 2 + 1] - l.r), abs(l.c * q[j * 2] + l.s * q[j * 2 + 1] - l.r)) }; "f=${f[0]} ext=${f[1]} yakın=$near" }
     }
 
     /** Alan ortalamasıyla küçültme: ince yazı ve doku kenar gibi görünmesin. */

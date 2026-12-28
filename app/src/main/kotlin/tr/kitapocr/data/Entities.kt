@@ -15,6 +15,8 @@ data class BookEntity(
     /** Dil sayfaların metninden kendiliğinden belirlenir; kullanıcı elle seçerse kapanır. */
     @androidx.room.ColumnInfo(defaultValue = "1") val langAuto: Boolean = true,
     val coverPageId: Long? = null,
+    /** "Tek sayfa tara" belgesi: kenarları kendiliğinden bulunup kırpılır, çift sayfa sayılmaz. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val doc: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )
@@ -68,6 +70,8 @@ data class PageEntity(
     @androidx.room.ColumnInfo(defaultValue = "0") val cleanOff: Boolean = false,
     /** Kullanıcıya uyarı (ör. parmak yazıyı kapatıyor). */
     val note: String? = null,
+    /** Belgenin köşeleri ([tr.kitapocr.core.Quad.encode], döndürülmüş kaynağa göre). null: belgede kendiliğinden bulunur, kitapta kırpılmaz; "-": hiç kırpma. */
+    val crop: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val statusEnum: PageStatus get() = runCatching { PageStatus.valueOf(status) }.getOrDefault(PageStatus.PENDING)

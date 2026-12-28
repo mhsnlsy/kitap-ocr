@@ -102,6 +102,19 @@ private suspend fun awaitProvider(ctx: Context): ProcessCameraProvider = suspend
     f.addListener({ try { cont.resume(f.get()) } catch (e: Exception) { cont.resumeWithException(e) } }, ContextCompat.getMainExecutor(ctx))
 }
 
+/** Analiz karesinden küçük renkli görüntü (kenar bulmak için); kare döndürülmez. */
+private fun smallRgb(img: androidx.camera.core.ImageProxy): tr.kitapocr.core.RasterImage {
+    val st = maxOf(1, maxOf(img.width, img.height) / 560); val w = img.width / st; val h = img.height / st; val out = ByteArray(w * h * 3)
+    val (py, pu, pv) = img.planes.let { Triple(it[0], it[1], it[2]) }; val by = py.buffer; val bu = pu.buffer; val bv = pv.buffer
+    for (y in 0 until h) for (x in 0 until w) {
+        val sx = x * st; val sy = y * st; var l = 0; var n = 0
+        for (dy in 0 until minOf(st, 2)) for (dx in 0 until minOf(st, 2)) { l += by.get((sy + dy) * py.rowStride + (sx + dx) * py.pixelStride).toInt() and 255; n++ }
+        val c = (sy / 2) * pu.rowStride + (sx / 2) * pu.pixelStride; val u = (bu.get(c).toInt() and 255) - 128; val v = (bv.get((sy / 2) * pv.rowStride + (sx / 2) * pv.pixelStride).toInt() and 255) - 128; val yy = l / n; val o = (y * w + x) * 3
+        out[o] = (yy + 1.402f * v).toInt().coerceIn(0, 255).toByte(); out[o + 1] = (yy - .344f * u - .714f * v).toInt().coerceIn(0, 255).toByte(); out[o + 2] = (yy + 1.772f * u).toInt().coerceIn(0, 255).toByte()
+    }
+    return tr.kitapocr.core.RasterImage(w, h, out)
+}
+
 private val ROTATIONS = intArrayOf(Surface.ROTATION_0, Surface.ROTATION_90, Surface.ROTATION_180, Surface.ROTATION_270)
 
 /**
@@ -145,6 +158,10 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
     val liveAction = remember { Channel<Int>(Channel.CONFLATED) } // 1 = devam, 2 = tekrar tara, 3 = tekrar değil, dahil et
     val curThumb = remember { arrayOfNulls<FloatArray>(1) }
     val detector = remember { PageTurnDetector() }
+    val doc = book?.doc == true
+    var edges by remember { mutableStateOf<tr.kitapocr.core.Quad?>(null) }; var edgeAspect by remember { mutableStateOf(9f / 16f) }
+    val steady = remember { tr.kitapocr.core.SteadyQuad() }
+    val wantEdges = rememberUpdatedState(doc && running)
     val ready = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val forceShot = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val low = c.prefs.lowConf
@@ -204,6 +221,12 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
             analysis.setAnalyzer(analysisExec) { img ->
                 try {
                     val now = SystemClock.elapsedRealtime()
+                    if (wantEdges.value) {
+                        val rgb = smallRgb(img); val turn = img.imageInfo.rotationDegrees / 90; val q = tr.kitapocr.core.DocBounds.detect(rgb)?.rotated(turn)
+                        val asp = if (turn % 2 == 0) img.width.toFloat() / img.height else img.height.toFloat() / img.width
+                        val ok = steady.feed(q, now); previewView.post { edges = steady.shown; edgeAspect = asp }
+                        if (ok) ready.set(true)
+                    }
                     if (wantThumb.value && now - lastThumbAt >= 220) {
                         lastThumbAt = now
                         val p = img.planes[0]; val w = img.width; val h = img.height; val rs = p.rowStride; val buf = p.buffer
@@ -211,7 +234,7 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                         for (r in 0 until h) { buf.position(r * rs); buf.get(y, r * w, w) }
                         val t = FrameDiff.thumbLuma(y, w, h)
                         curThumb[0] = t
-                        ready.set(detector.feed(t))
+                        if (!wantEdges.value) ready.set(detector.feed(t))
                     }
                     if (wantBarcode.value && now - lastTry >= 700) {
                         lastTry = now
@@ -285,14 +308,14 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
         if (!running || !live) return@LaunchedEffect
         c.stopOcr(bookId) // canlı modda motor yalnız bu ekrana ayrılır
         var retake: Long? = null // "Tekrar tara": eski sonuç, yenisi gelene kadar silinmez
-        fun arm(ref: FloatArray?) { detector.reset(ref); ready.set(false); forceShot.set(false) }
+        fun arm(ref: FloatArray?) { detector.reset(ref); steady.reset(); edges = null; ready.set(false); forceShot.set(false) }
         arm(null)
         var first = true
         try {
             while (isActive) {
-                status = when { retake != null -> tx("Aynı sayfa yeniden taranacak; sabit tutun.", "This page will be scanned again; hold still."); first -> tx("Sayfayı kameraya hizalayıp sabit tutun — otomatik taranacak.", "Line up the page and hold still — it scans automatically."); else -> tx("Sayfayı çevirin; sabitlenince taranacak. Algılamazsa \"Şimdi çek\"e basın.", "Turn the page; it scans once still. If nothing happens, tap \"Capture now\".") }
+                status = when { doc -> tx("Belgeyi çerçeveye alıp sabit tutun — kenarları bulunca kendisi çeker.", "Put the document in view and hold still — it captures once the edges are found."); retake != null -> tx("Aynı sayfa yeniden taranacak; sabit tutun.", "This page will be scanned again; hold still."); first -> tx("Sayfayı kameraya hizalayıp sabit tutun — otomatik taranacak.", "Line up the page and hold still — it scans automatically."); else -> tx("Sayfayı çevirin; sabitlenince taranacak. Algılamazsa \"Şimdi çek\"e basın.", "Turn the page; it scans once still. If nothing happens, tap \"Capture now\".") }
                 while (isActive && !(imageCapture != null && (ready.get() || forceShot.get()))) delay(100)
-                val atShot = curThumb[0]
+                val atShot = curThumb[0]; edges = null
                 status = tx("Çekiliyor…", "Capturing…")
                 val f = capture()
                 if (f == null) { delay(700); arm(null); continue }
@@ -352,6 +375,7 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                 liveBmp = null; liveWords = emptyList(); liveDone = false
                 when (act) {
                     2 -> { retake = pid; if (done != null) shots -= ids.size; delay(900); arm(null) }
+                    1 -> if (doc) { running = false; nav.navigate("book/$bookId") { popUpTo("library") } } else arm(atShot)
                     3 -> { ids.forEach { q -> if (c.repo.getPage(q)?.dupOf != null) c.repo.keepPage(q) }; arm(atShot) }
                     else -> arm(atShot)
                 }
@@ -368,8 +392,12 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
         }
     }
 
+    // Belge kipi: barkod ve seçenekler yok, kamera açılınca hemen aramaya başlar
+    LaunchedEffect(doc, imageCapture) { if (doc && imageCapture != null) { barcodeMode = false; live = true; running = true } }
+
     fun finish() {
         running = false
+        if (doc && (stat?.total ?: 0) == 0) { val b = book; if (b != null) c.appScope.launch { if (c.repo.pageLites(bookId).isEmpty()) c.repo.deleteBook(b) }; nav.popBackStack(); return }
         // motor kilidi sayesinde canlı sayfa bitmeden arka plan işi başlamaz
         if ((stat?.total ?: 0) > 0) c.startOcr(bookId)
         nav.popBackStack()
@@ -383,7 +411,7 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
         Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ finish() }) { Text(tx("Bitir", "Finish")) }
             FilledTonalButton({ torch = !torch }) { Text(if (torch) tx("Işık: açık", "Light: on") else tx("Işık: kapalı", "Light: off")) }
-            FilledTonalButton({ options = !options }) { Text(if (options) tx("Gizle", "Hide") else tx("Seçenekler", "Options")) }
+            if (!doc) FilledTonalButton({ options = !options }) { Text(if (options) tx("Gizle", "Hide") else tx("Seçenekler", "Options")) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             AndroidView({ previewView }, Modifier.fillMaxSize())
@@ -391,6 +419,11 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                 Text(tx("Tarama için kamera izni gerekiyor.", "Camera permission is needed for scanning."), color = Color.White)
                 Button({ perm.launch(Manifest.permission.CAMERA) }, Modifier.padding(top = 12.dp)) { Text(tx("Kamera izni ver", "Allow camera")) }
             }
+            if (doc && liveBmp == null) edges?.let { q -> Canvas(Modifier.fillMaxSize()) {
+                val h = minOf(size.height, size.width / edgeAspect); val w = h * edgeAspect; val ox = (size.width - w) / 2; val oy = (size.height - h) / 2
+                val path = androidx.compose.ui.graphics.Path().apply { for (i in 0..3) { val x = ox + q.p[i * 2] * w; val y = oy + q.p[i * 2 + 1] * h; if (i == 0) moveTo(x, y) else lineTo(x, y) }; close() }
+                drawPath(path, EDGE.copy(alpha = .22f)); drawPath(path, EDGE, style = Stroke(8f))
+            } }
             liveBmp?.let { bmp ->
                 val img = remember(bmp) { bmp.asImageBitmap() }
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -436,13 +469,13 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                 if (liveDup) OutlinedButton({ liveAction.trySend(3) }, Modifier.fillMaxWidth()) { Text(tx("Tekrar değil, dahil et", "Not a duplicate, include")) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ liveAction.trySend(2) }, Modifier.weight(1f)) { Text(tx("Tekrar tara", "Scan again")) }
-                    Button({ liveAction.trySend(1) }, Modifier.weight(1f)) { Text(tx("Devam et", "Continue")) }
+                    Button({ liveAction.trySend(1) }, Modifier.weight(1f)) { Text(if (doc) tx("Bitti", "Done") else tx("Devam et", "Continue")) }
                 }
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ running = !running; if (running) barcodeMode = false }, Modifier.weight(1f), enabled = granted && imageCapture != null) {
+                if (!doc) Button({ running = !running; if (running) barcodeMode = false }, Modifier.weight(1f), enabled = granted && imageCapture != null) {
                     Text(if (running) tx("Duraklat", "Pause") else if (live) tx("Taramayı başlat", "Start scanning") else tx("Süreli çekimi başlat", "Start timed capture"))
                 }
-                if (running || !live) FilledTonalButton({ if (live) forceShot.set(true) else oneShot(false) }, enabled = granted && imageCapture != null && !busy && liveBmp == null) { Text(tx("Şimdi çek", "Capture now")) }
+                if (running || !live) FilledTonalButton({ if (live) forceShot.set(true) else oneShot(false) }, if (doc) Modifier.weight(1f) else Modifier, enabled = granted && imageCapture != null && !busy && liveBmp == null) { Text(tx("Şimdi çek", "Capture now")) }
             }
         }
     }

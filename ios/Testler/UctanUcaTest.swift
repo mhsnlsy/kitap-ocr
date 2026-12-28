@@ -40,6 +40,18 @@ final class UctanUcaTest: XCTestCase {
         let b = try XCTUnwrap(Depo.ortak.kitap(k.id)); XCTAssertEqual(b.kitapDili, "en"); XCTAssertGreaterThan(try Cikti.epub(b).count, 1000)
     }
 
+    /// Tek sayfa: eğik çekilmiş belgenin kenarları bulunur, düzleşir, okunur; PDF ve görsel çıkar, köşeler döndürmeyi izler.
+    func testBelge() throws {
+        Ayarlar.kur(); var k = Kitap(ad: "Belge"); k.belge = true; Depo.ortak.ekle(k); defer { Depo.ortak.sil(k.id) }
+        let s = try XCTUnwrap(Depo.ortak.sayfaEkle(k.id, Data(contentsOf: yol("belge.jpg")))); XCTAssertEqual(try oku(k.id, s).count, 1); let p = try XCTUnwrap(Depo.ortak.sayfa(k.id, s))
+        let g = try String(contentsOf: yol("belge.kose"), encoding: .utf8).split(separator: " ").compactMap { Double($0) }, b = IosCore.shared.corners(crop: p.kirpma).map { $0.doubleValue }
+        XCTAssertNotNil(p.kirpma); let fark = zip(g, b).map { abs($0 - $1) }.max()!; print("SONUC belge köşe farkı=\(fark) boy=\(p.en)x\(p.boy) kelime=\(p.kelime) uyarı=\(p.uyari ?? "-")"); XCTAssertLessThan(fark, 0.006)
+        XCTAssertEqual(Double(p.boy) / Double(p.en), 1.414, accuracy: 0.03); XCTAssertNil(p.uyari); XCTAssertTrue(p.metin.contains("Sivas Kongresi"), p.metin)
+        let kitap = try XCTUnwrap(Depo.ortak.kitap(k.id)); let d = try Cikti.gorselPdf(kitap); XCTAssertEqual(d.prefix(4), Data("%PDF".utf8)); XCTAssertGreaterThan(d.count, 50_000); XCTAssertNotNil(Cikti.jpeg(kitap, p))
+        if let y = ProcessInfo.processInfo.environment["CIKTI"] { try d.write(to: URL(fileURLWithPath: y + "/belge.pdf")) }
+        Depo.ortak.dondur(k.id, s, 1); Depo.ortak.dondur(k.id, s, -1); let c = IosCore.shared.corners(crop: Depo.ortak.sayfa(k.id, s)!.kirpma).map { $0.doubleValue }; XCTAssertLessThan(zip(b, c).map { abs($0 - $1) }.max()!, 0.001)
+    }
+
     /// "Hızlı" seçeneği: tek motor da kabul edilir doğrulukta olmalı.
     func testHizli() throws {
         Ayarlar.kur(); UserDefaults.standard.set(1, forKey: "motor"); defer { UserDefaults.standard.removeObject(forKey: "motor") }

@@ -50,9 +50,12 @@ interface PageDao {
     @Query("UPDATE pages SET status = 'PENDING', error = NULL WHERE bookId = :bookId AND status != 'DONE'") suspend fun requeueNotDone(bookId: Long)
 }
 
-@Database(entities = [BookEntity::class, PageEntity::class], version = 6, exportSchema = false)
+@Database(entities = [BookEntity::class, PageEntity::class], version = 7, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     companion object {
+        val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) { db.execSQL("ALTER TABLE books ADD COLUMN doc INTEGER NOT NULL DEFAULT 0"); db.execSQL("ALTER TABLE pages ADD COLUMN crop TEXT") }
+        }
         val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) { db.execSQL("ALTER TABLE books ADD COLUMN langAuto INTEGER NOT NULL DEFAULT 1") }
         }
@@ -74,7 +77,7 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("UPDATE pages SET dupOf = NULL WHERE dupOf IS NOT NULL AND dupOf NOT IN (SELECT id FROM pages)")
             }
         }
-        val MIGRATIONS get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        val MIGRATIONS get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
         val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE pages ADD COLUMN dupOf INTEGER")

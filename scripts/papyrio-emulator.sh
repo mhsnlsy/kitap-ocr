@@ -7,4 +7,7 @@ calis() { timeout 900 adb shell am instrument -w -e class "tr.kitapocr.PapyrioTe
 calis t1_realPhotosAreReadInEnglish
 adb install -r ../okur/app/build/outputs/apk/debug/app-debug.apk; adb shell pm grant app.papyrio.reader android.permission.POST_NOTIFICATIONS
 calis t2_opensInPapyrio
+calis t3_singlePage
+adb shell pm grant $P android.permission.CAMERA
+calis t4_documentCamera
 mkdir -p ekran; adb pull /sdcard/Android/data/$P/files/. ekran/; ls ekran; exit $S

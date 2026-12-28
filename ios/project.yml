@@ -2,7 +2,7 @@ name: KitapOCR
 options: { bundleIdPrefix: tr.kitapocr, deploymentTarget: { iOS: "15.0" }, createIntermediateGroups: true, developmentLanguage: en }
 settings:
   base:
-    MARKETING_VERSION: "1.8.0"
+    MARKETING_VERSION: "1.9.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     ENABLE_BITCODE: NO
@@ -42,6 +42,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSCameraUsageDescription: The camera is used to scan book pages and read ISBN barcodes. Images never leave your phone.
+        NSPhotoLibraryAddUsageDescription: Scanned pages are saved to Photos when you tap Save image.
         ITSAppUsesNonExemptEncryption: false
         UIFileSharingEnabled: false
   Testler:

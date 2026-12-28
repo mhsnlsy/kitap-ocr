@@ -24,7 +24,6 @@ class DocBoundsTest {
             val gt = File(dir, "$n.txt").takeIf { it.exists() }?.readText()?.trim()?.split(Regex("[ ,]+"))?.map { it.toFloat() }?.toFloatArray()
             fun err(a: Quad?) = if (a == null || gt == null) null else (0..3).maxOf { hypot((a.p[it * 2] - gt[it * 2]) * img.width, (a.p[it * 2 + 1] - gt[it * 2 + 1]) * img.height) } / maxOf(img.width, img.height) * 100
             if (gt != null) { val e = err(q); if (e == null || e > 3f) missed++ else errs += e }
-            if (gt != null && (err(q) ?: 99f) > 1f || n == "d-desk") println("BELGE   dogru: " + DocBounds.debug(img, gt ?: floatArrayOf(.035f, .197f, .635f, .122f, .963f, .643f, .332f, .855f)) + "\nBELGE   bulunan: " + (q?.let { DocBounds.debug(img, it.p) }))
             val r = q?.let { DocBounds.rectify(img, it) }; if (r != null) save(r, File(out, "$n.jpg"))
             println("BELGE $n puan=${q?.score} boy=${r?.width}x${r?.height} süre=${ms.toInt()}ms hata%=${err(q)} canlı%=${err(live)}")
         }
@@ -33,6 +32,12 @@ class DocBoundsTest {
 }
 
 class QuadTest {
+    @Test fun steadyQuadWaitsForStillness() {
+        val s = SteadyQuad(); var t = 0L
+        fun f(d: Float): Boolean { t += 250; return s.feed(Quad(floatArrayOf(.1f + d, .1f, .8f + d, .1f, .8f + d, .9f, .1f + d, .9f)), t) }
+        for (d in listOf(0f, .05f, .1f, .1f, .101f)) assertEquals(false, f(d))
+        assertEquals(true, f(.1f)); s.reset(); assertEquals(false, f(.1f)); repeat(3) { s.feed(null, t) }; assertEquals(null, s.shown)
+    }
     @Test fun rotateAndEncode() {
         val q = Quad(floatArrayOf(.1f, .2f, .8f, .25f, .9f, .9f, .05f, .8f)); assertTrue(q.valid()); assertTrue(q.rotated(1).valid())
         assertEquals(0f, q.distance(q.rotated(1).rotated(3)), 1e-5f); assertEquals(0f, q.distance(Quad.decode(q.encode())!!), 1e-4f); assertEquals(null, Quad.decode("1,2")); assertTrue(!Quad(floatArrayOf(.8f, .2f, .1f, .25f, .9f, .9f, .05f, .8f)).valid())

@@ -149,19 +149,28 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
     /** Çift sayfayı ayırır, parmağı siler, kıvrık sayfayı düzleştirir. Hep özgün fotoğraftan (ya da ayrılmış yarısından) başlar. */
     private suspend fun cleanPage(id: Long) {
         val p = repo.getPage(id) ?: return
-        val isCover = repo.getBook(p.bookId)?.coverPageId == id
+        val book = repo.getBook(p.bookId); val isCover = book?.coverPageId == id; val doc = book?.doc == true
+        val crop = p.crop != "-" && (doc || p.crop != null)
         // elle düzeltilmiş metin iki sayfayı birden kapsar; bölünürse sağ sayfa iki kez çıkardı
-        val maySplit = p.basePath == null && p.spreadMode != 1 && p.correctedText == null && !isCover && (prefs.splitSpread || p.spreadMode == 2)
+        val maySplit = !doc && !crop && p.basePath == null && p.spreadMode != 1 && p.correctedText == null && !isCover && (prefs.splitSpread || p.spreadMode == 2)
         val flat = prefs.flatten && !p.cleanOff; val finger = prefs.removeFinger && !p.cleanOff
-        if (!maySplit && !flat && !finger) { repo.setCleaned(id, null, null); return }
+        if (!maySplit && !flat && !finger && !crop) { repo.setCleaned(id, null, null); return }
         val turned = p.rotation % 180 != 0
         // yatay fotoğraf çift sayfa olabilir: yarılar yeterli çözünürlükte kalsın
         val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         android.graphics.BitmapFactory.decodeFile(p.basePath ?: p.originalPath, o)
         val wide = (if (turned) o.outHeight else o.outWidth) > (if (turned) o.outWidth else o.outHeight) * 0.95f
-        val bmp = repo.sourceBitmap(p, if (maySplit && wide) maxOf(prefs.maxSide, 4000) else prefs.maxSide)
+        val bmp = repo.sourceBitmap(p, if (maySplit && wide || crop) maxOf(prefs.maxSide, 4000) else prefs.maxSide)
         var img = BitmapIo.toRaster(bmp); bmp.recycle()
         var map = engines.paddle().textMap(img, MAP_SIDE)
+        var cut = false; var lost = false
+        if (crop) {
+            val q = tr.kitapocr.core.Quad.decode(p.crop) ?: tr.kitapocr.core.DocBounds.detect(img, tr.kitapocr.core.LineTracer.trace(map, img.width, img.height))
+            if (q != null) {
+                img = tr.kitapocr.core.DocBounds.rectify(img, q, maxOf(prefs.maxSide, 3200)); map = engines.paddle().textMap(img, MAP_SIDE); cut = true
+                if (p.crop == null) repo.mutatePage(id) { cur -> if (cur.rotation == p.rotation && cur.crop == null) cur.copy(crop = q.encode()) else cur }
+            } else lost = true
+        }
         if (maySplit) {
             val s = tr.kitapocr.core.PagePrep.findSplit(img, map) ?: if (p.spreadMode == 2) tr.kitapocr.core.PagePrep.middle(img) else null
             if (s != null) {
@@ -176,8 +185,8 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
         currentCoroutineContext().ensureActive()
         val res = tr.kitapocr.core.PagePrep.clean(img, map, flat, finger)
         val note = if (res.fingerOnText) tx("Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin.", "A finger covers part of the text, which cannot be read. Capture this page again.")
-            else if (p.spreadMode == 2 && p.basePath == null && p.correctedText != null) tx("Elle düzeltilmiş sayfa ayrılmaz; önce düzeltmeyi geri alın.", "A page you corrected by hand is not split; undo the correction first.") else null
-        if (res.image === img) repo.setCleaned(id, null, note)
+            else if (p.spreadMode == 2 && p.basePath == null && p.correctedText != null) tx("Elle düzeltilmiş sayfa ayrılmaz; önce düzeltmeyi geri alın.", "A page you corrected by hand is not split; undo the correction first.") else if (lost) tx("Belgenin kenarları bulunamadı, fotoğrafın tamamı kullanıldı. Köşeleri \"Kenarları düzelt\" ile ayarlayabilirsiniz.", "The edges of the document were not found, so the whole photo was used. You can set the corners with \"Adjust edges\".") else null
+        if (res.image === img && !cut) repo.setCleaned(id, null, note)
         else { val out = BitmapIo.toBitmap(res.image); try { repo.setCleaned(id, out, note) } finally { out.recycle() } }
     }
 

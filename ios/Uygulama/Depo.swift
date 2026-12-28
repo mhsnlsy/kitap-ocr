@@ -1,4 +1,5 @@
 import SwiftUI
+import KitapCore
 
 enum Durum: String, Codable { case bekliyor, okunuyor, tamam, hata }
 
@@ -19,6 +20,8 @@ struct Sayfa: Identifiable, Codable, Equatable {
     var uyari: String?, hata: String?
     /// Sayfanın okunduğu dil
     var dil: String?
+    /// Belgenin köşeleri; nil: belgede kendiliğinden bulunur, kitapta kırpılmaz; "-": kırpma yok
+    var kirpma: String?
     var gecerliMetin: String { duzeltilmis ?? metin }
     var kaynak: String { yari ?? ozgun }
 }
@@ -28,6 +31,9 @@ struct Kitap: Identifiable, Codable, Equatable {
     var ad: String, yazar = "", yayinevi = "", yil = "", isbn = ""
     var tarih = Date()
     var dil: String?, dilSabit: Bool?
+    /// "Tek sayfa tara" belgesi
+    var belge: Bool?
+    var belgeMi: Bool { belge ?? false }
     var sayfalar: [Sayfa] = []
     var tamam: Int { sayfalar.filter { $0.durum == .tamam }.count }
 }
@@ -90,7 +96,7 @@ final class Depo: ObservableObject {
         try? FileManager.default.removeItem(at: kelimeDosyasi(k, s))
     }
     func tasi(_ k: UUID, _ s: Int64, _ d: Int) { degistir(k) { b in guard let i = b.sayfalar.firstIndex(where: { $0.id == s }), b.sayfalar.indices.contains(i + d) else { return }; b.sayfalar.swapAt(i, i + d) } }
-    func dondur(_ k: UUID, _ s: Int64, _ c: Int) { degistir(k, s) { $0.ceyrek = ($0.ceyrek + c + 4) % 4; $0.elleDondu = true; $0.durum = .bekliyor } }
+    func dondur(_ k: UUID, _ s: Int64, _ c: Int) { degistir(k, s) { $0.kirpma = IosCore.shared.rotateCrop(crop: $0.kirpma, quarters: Int32(c)); $0.ceyrek = ($0.ceyrek + c + 4) % 4; $0.elleDondu = true; $0.durum = .bekliyor } }
 
     /// Çift sayfanın yarılarını tek sayfaya geri birleştirir.
     func birlestir(_ k: UUID, _ s: Int64) {

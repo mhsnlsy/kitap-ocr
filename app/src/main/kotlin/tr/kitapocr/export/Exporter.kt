@@ -119,13 +119,32 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
         write(book, ExportKind.PDF_LAYOUT, pdf) { onProgress(.3f + it * .7f) }
     }
 
-    /** Başka uygulamaya vermek için EPUB'u paylaşılabilir önbelleğe yazar. */
-    suspend fun shareableEpub(book: BookEntity, name: String): File {
+    /** Başka uygulamaya vermek için dosyayı paylaşılabilir önbelleğe yazar. */
+    suspend fun shareable(book: BookEntity, kind: ExportKind, name: String): File {
         val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }; dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000 }?.forEach { it.delete() }
-        val f = File(dir, "$name.epub"); val tmp = File(dir, "$name.tmp")
-        try { tmp.outputStream().buffered().use { write(book, ExportKind.EPUB_TEXT, it) }; f.delete(); check(tmp.renameTo(f)) } finally { tmp.delete() }
+        val f = File(dir, "$name.${kind.ext}"); val tmp = File(dir, "$name.tmp")
+        try { tmp.outputStream().buffered().use { write(book, kind, it) }; f.delete(); check(tmp.renameTo(f)) } finally { tmp.delete() }
         return f
     }
+
+    /** Sayfa görüntülerini galeriye ("Resimler/Papyrio Scan") kaydeder; kaydedilen sayı. Android 10 öncesinde galeri izni istememek için null döner. */
+    fun saveToGallery(pages: List<PageEntity>, name: String): Int? {
+        if (android.os.Build.VERSION.SDK_INT < 29) return null
+        var n = 0; val cr = ctx.contentResolver
+        for ((i, p) in pages.withIndex()) {
+            val (bytes, e) = imageBytes(p, jpegOnly = false)
+            val v = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name + (if (pages.size > 1) " ${i + 1}" else "") + "." + e); put(android.provider.MediaStore.Images.Media.MIME_TYPE, if (e == "png") "image/png" else "image/jpeg")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Papyrio Scan"); put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val u = cr.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) ?: continue
+            try { cr.openOutputStream(u)!!.use { it.write(bytes) }; cr.update(u, android.content.ContentValues().apply { put(android.provider.MediaStore.Images.Media.IS_PENDING, 0) }, null, null); n++ } catch (t: Throwable) { cr.delete(u, null, null); throw t }
+        }
+        return n
+    }
+
+    /** Tek sayfanın görüntüsü, paylaşmak için. */
+    fun shareableImage(p: PageEntity, name: String): File { val (b, e) = imageBytes(p, jpegOnly = false); return File(File(ctx.cacheDir, "exports").apply { mkdirs() }, "$name.$e").apply { writeBytes(b) } }
 
     suspend fun write(book: BookEntity, kind: ExportKind, out: OutputStream, onProgress: (Float) -> Unit = {}) {
         val all = repo.pageList(book.id)

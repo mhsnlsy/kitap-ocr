@@ -71,6 +71,18 @@ import tr.kitapocr.export.ExportKind
 
 private const val PAPYRIO = "app.papyrio.reader"
 
+/** Sayfa görüntülerini galeriye kaydeder; eski Android'de paylaşım penceresi açar. */
+suspend fun saveImages(ctx: android.content.Context, c: AppContainer, pages: List<tr.kitapocr.data.PageEntity>, name: String) {
+    val r = runCatching { withContext(Dispatchers.IO) { c.exporter.saveToGallery(pages, fileBase(name)) } }
+    if (r.isSuccess && r.getOrNull() == null && pages.isNotEmpty()) { val f = withContext(Dispatchers.IO) { c.exporter.shareableImage(pages[0], fileBase(name)) }; shareFile(ctx, f, "image/*", name); return }
+    Toast.makeText(ctx, r.fold({ tx("Galeriye kaydedildi: Papyrio Scan klasörü", "Saved to the gallery: Papyrio Scan folder") }, { tx("Kaydedilemedi: ${it.message}", "Could not save: ${it.message}") }), Toast.LENGTH_LONG).show()
+}
+
+fun shareFile(ctx: android.content.Context, f: java.io.File, mime: String, title: String) {
+    val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = android.content.ClipData.newUri(ctx.contentResolver, f.name, uri) }, title))
+}
+
 private fun fileBase(title: String) = title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifEmpty { tx("kitap", "book") }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,7 +149,7 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
     fun openEpub(bk: tr.kitapocr.data.BookEntity) { scope.launch {
         exportProgress = 0f
         val r = runCatching {
-            val f = withContext(Dispatchers.IO) { c.exporter.shareableEpub(bk, fileBase(bk.title)) }
+            val f = withContext(Dispatchers.IO) { c.exporter.shareable(bk, ExportKind.EPUB_TEXT, fileBase(bk.title)) }
             val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
             fun grant(i: Intent) = i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = android.content.ClipData.newUri(ctx.contentResolver, f.name, uri) }
             val opened = hasPapyrio && try { ctx.startActivity(grant(Intent(Intent.ACTION_VIEW).setDataAndType(uri, ExportKind.EPUB_TEXT.mime).setPackage(PAPYRIO))); true } catch (_: android.content.ActivityNotFoundException) { false }
@@ -180,7 +192,22 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                     LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, Modifier.fillMaxWidth())
                     busy?.let { Text(it, color = MaterialTheme.colorScheme.primary); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     if (exportProgress >= 0f) { Text(tx("Dışa aktarılıyor…", "Exporting…"), color = MaterialTheme.colorScheme.primary); LinearProgressIndicator(progress = { exportProgress }, Modifier.fillMaxWidth()) }
-                    Button({ nav.navigate("scan/$bookId") }, Modifier.fillMaxWidth()) { Text(tx("Seri tarama (kamera, otomatik çekim)", "Scan pages (camera, automatic)")) }
+                    if (b?.doc == true && done > 0) {
+                        Button({ scope.launch {
+                            exportProgress = 0f; val r = runCatching { shareFile(ctx, withContext(Dispatchers.IO) { c.exporter.shareable(b, ExportKind.PDF_SEARCHABLE, fileBase(b.title)) }, "application/pdf", b.title) }; exportProgress = -1f
+                            r.exceptionOrNull()?.let { Toast.makeText(ctx, tx("Dışa aktarma hatası: ${it.message}", "Export error: ${it.message}"), Toast.LENGTH_LONG).show() }
+                        } }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(tx("PDF olarak paylaş", "Share as PDF")) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton({ scope.launch { saveImages(ctx, c, c.repo.pageList(bookId), b.title) } }, Modifier.weight(1f)) { Text(tx("Görsel olarak kaydet", "Save as image")) }
+                            FilledTonalButton({ scope.launch {
+                                val t = c.repo.pageList(bookId).joinToString("\n\n") { it.effectiveText }.trim()
+                                (ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText(b.title, t))
+                                Toast.makeText(ctx, if (t.isEmpty()) tx("Bu sayfada yazı bulunamadı.", "No text found on this page.") else tx("Metin kopyalandı", "Text copied"), Toast.LENGTH_SHORT).show()
+                            } }, Modifier.weight(1f)) { Text(tx("Metni kopyala", "Copy text")) }
+                        }
+                    }
+                    (if (b?.doc == true && done > 0) tx("Sayfa ekle (kamera)", "Add a page (camera)") else if (b?.doc == true) tx("Sayfayı tara", "Scan the page") else tx("Seri tarama (kamera, otomatik çekim)", "Scan pages (camera, automatic)")).let { t ->
+                        if (b?.doc == true && done > 0) OutlinedButton({ nav.navigate("scan/$bookId") }, Modifier.fillMaxWidth()) { Text(t) } else Button({ nav.navigate("scan/$bookId") }, Modifier.fillMaxWidth()) { Text(t) } }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton({ photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.weight(1f)) { Text(tx("Fotoğraf ekle", "Add photos")) }
                         FilledTonalButton({ filePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "application/pdf")) }, Modifier.weight(1f)) { Text(tx("Dosya / PDF ekle", "Add files / PDF")) }
@@ -194,8 +221,8 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                             scope.launch { c.repo.requeueAll(bookId); c.startOcr(bookId) }
                         }, Modifier.weight(1f), enabled = total > 0) { Text(tx("Tümünü yeniden OCR", "Read all again")) }
                     }
-                    if (done > 0 && b != null) Button({ openEpub(b) }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(if (hasPapyrio) tx("Papyrio'da aç", "Open in Papyrio") else tx("EPUB'u aç ya da paylaş", "Open or share EPUB")) }
-                    if (done > 0) OutlinedButton({ both.launch(null) }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(tx("EPUB + PDF oluştur", "Create EPUB + PDF")) }
+                    if (done > 0 && b != null && !b.doc) Button({ openEpub(b) }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(if (hasPapyrio) tx("Papyrio'da aç", "Open in Papyrio") else tx("EPUB'u aç ya da paylaş", "Open or share EPUB")) }
+                    if (done > 0 && b?.doc != true) OutlinedButton({ both.launch(null) }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(tx("EPUB + PDF oluştur", "Create EPUB + PDF")) }
                     Text(tx("Önizleme için bir sayfaya dokunun · uzun basınca sayfa işlemleri açılır. OCR arka planda sürer; uygulama kapansa da kaldığı yerden devam eder.", "Tap a page to preview it, or hold it for page actions. Reading continues in the background and picks up where it left off if the app closes."),
                         style = MaterialTheme.typography.bodySmall)
                 }
@@ -219,6 +246,7 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                                     DropdownMenuItem({ Text(tx("Sağa döndür", "Rotate right")) }, { pageMenu = null; scope.launch { c.repo.rotatePage(p.id, 90) } })
                                     DropdownMenuItem({ Text(tx("Öne taşı", "Move earlier")) }, { pageMenu = null; scope.launch { c.repo.movePage(p.id, -1) } }, enabled = i > 0)
                                     DropdownMenuItem({ Text(tx("Arkaya taşı", "Move later")) }, { pageMenu = null; scope.launch { c.repo.movePage(p.id, 1) } }, enabled = i < pages.lastIndex)
+                                    DropdownMenuItem({ Text(tx("Kenarları düzelt", "Adjust edges")) }, { pageMenu = null; nav.navigate("crop/${p.id}") })
                                     DropdownMenuItem({ Text(tx("Yeniden OCR", "Read again")) }, { pageMenu = null; scope.launch { c.repo.requeuePage(p.id); c.startOcr(bookId) } })
                                     if (p.basePath != null) DropdownMenuItem({ Text(tx("Çift sayfa değil, birleştir", "Not a spread, join")) }, { pageMenu = null; scope.launch { c.repo.mergeSpread(p.id); c.startOcr(bookId) } })
                                     else DropdownMenuItem({ Text(tx("Çift sayfayı ayır", "Split into two pages")) }, { pageMenu = null; scope.launch { c.repo.forceSpread(p.id); c.startOcr(bookId) } })

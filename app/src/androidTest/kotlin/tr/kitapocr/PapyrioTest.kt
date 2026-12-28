@@ -48,6 +48,28 @@ class PapyrioTest {
         openBook(); shot("1-papyrio-yok"); assertNotNull(dev.findObject(By.text("Open or share EPUB")), "paylaş düğmesi yok")
     }
 
+    /** Tek sayfa: eğik belge düzleşir, okunur, galeriye kaydedilir, PDF çıkar; köşe düzeltme ekranı açılır. */
+    @Test fun t3_singlePage() = runBlocking<Unit> {
+        val c = app.container; val id = c.repo.createBook("Tek sayfa", "", "", "", "en", doc = true)
+        val f = File(app.cacheDir, "belge.jpg"); ins.context.assets.open("belge.jpg").use { i -> f.outputStream().use { i.copyTo(it) } }
+        val pid = assertNotNull(c.repo.importImage(id, Uri.fromFile(f))); val p = c.runner.process(pid, EngineChoice.HYBRID).getOrThrow(); c.runner.releaseEngines()
+        val gt = floatArrayOf(0.06147f, 0.15951f, 0.71408f, 0.11806f, 0.90934f, 0.81088f, 0.18007f, 0.92727f); val q = assertNotNull(tr.kitapocr.core.Quad.decode(p.crop)); println("SONUC belge ${p.width}x${p.height} fark=${q.distance(tr.kitapocr.core.Quad(gt))} dil=${p.language}")
+        assertTrue(q.distance(tr.kitapocr.core.Quad(gt)) < .008f); assertEquals(1.414f, p.height.toFloat() / p.width, .03f); assertTrue("Sivas Kongresi" in p.effectiveText, p.effectiveText); assertEquals("tur", p.language)
+        val pdf = c.exporter.shareable(c.repo.getBook(id)!!, tr.kitapocr.export.ExportKind.PDF_SEARCHABLE, "belge"); assertTrue(pdf.length() > 50_000)
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); dev.wait(Until.findObject(By.text("Scan a single page")), 60_000); shot("6-ana")
+        dev.wait(Until.findObject(By.text("Tek sayfa")), 10_000).click(); assertNotNull(dev.wait(Until.findObject(By.text("Save as image")), 20_000)); shot("7-belge"); dev.findObject(By.text("Save as image")).click(); Thread.sleep(3000)
+        app.contentResolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf("relative_path", "_display_name", "width", "height"), "relative_path LIKE '%Papyrio Scan%'", null, null)!!.use { k -> assertTrue(k.moveToFirst(), "galeride yok"); println("SONUC galeri ${k.getString(0)}${k.getString(1)} ${k.getInt(2)}x${k.getInt(3)}") }
+        dev.findObject(By.textStartsWith("Read")) ; dev.findObjects(By.text("⋮")).first().click(); dev.wait(Until.findObject(By.text("Adjust edges")), 5000).click(); assertNotNull(dev.wait(Until.findObject(By.text("Apply")), 10_000)); Thread.sleep(2500); shot("8-kose")
+    }
+
+    /** Kamera ekranı belge kipinde açılır ve çeker (emülatörün yapay kamerası). */
+    @Test fun t4_documentCamera() {
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        dev.wait(Until.findObject(By.text("Scan a single page")), 60_000).click(); val b = assertNotNull(dev.wait(Until.findObject(By.text("Capture now").enabled(true)), 40_000), "kamera açılmadı"); Thread.sleep(6000); shot("9-kamera")
+        dev.findObject(By.text("Capture now"))?.click(); assertNotNull(dev.wait(Until.findObject(By.text("Done")), 120_000), "sonuç gelmedi"); shot("9-sonuc"); dev.findObject(By.text("Done")).click()
+        assertNotNull(dev.wait(Until.findObject(By.text("Share as PDF")), 20_000), "belge sayfası açılmadı")
+    }
+
     @Test fun t2_opensInPapyrio() {
         openBook(); shot("2-kitap")
         assertNotNull(dev.wait(Until.findObject(By.text("Open in Papyrio")), 10_000), "Papyrio'da aç düğmesi yok").click()

@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import Photos
 import PDFKit
 import UniformTypeIdentifiers
 import KitapCore
@@ -31,6 +32,9 @@ struct KitapGorunumu: View {
     @State private var paylas: Paylas?
     @State private var mesgul: String?
     @State private var hata: String?
+    @State private var bilgi: String?
+    @State private var acildi = false
+    @State private var kirp: Sayfa?
     private let izgara = [GridItem(.adaptive(minimum: 100), spacing: 12)]
 
     var body: some View {
@@ -43,7 +47,9 @@ struct KitapGorunumu: View {
                 Button { depo.degistir(id) { for i in $0.sayfalar.indices { $0.sayfalar[i].durum = .bekliyor } }; motor.baslat(id) } label: { Label(tx("Tümünü yeniden oku", "Read all again"), systemImage: "arrow.clockwise") }
                 Button(role: .destructive) { silSor = true } label: { Label(tx("Kitabı sil", "Delete book"), systemImage: "trash") }
             } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(tx("Kitap işlemleri", "Book actions")) } }
-            .fullScreenCover(isPresented: $tara, onDismiss: { motor.baslat(id) }) { TaramaGorunumu(kitap: id) }
+            .fullScreenCover(isPresented: $tara, onDismiss: { if let k = depo.kitap(id), k.belgeMi, k.sayfalar.isEmpty { geri(); depo.sil(id) } else { motor.baslat(id) } }) { TaramaGorunumu(kitap: id) }
+            .fullScreenCover(item: $kirp) { KirpmaGorunumu(kitap: id, sayfa: $0.id) }
+            .onAppear { if !acildi { acildi = true; if let k = depo.kitap(id), k.belgeMi, k.sayfalar.isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { tara = true } } } }
             .sheet(isPresented: $kunye) { Kunye(kitap: depo.kitap(id)) }
             .sheet(isPresented: $foto) { FotoSecici { ekle($0) } }
             .sheet(item: $paylas) { PaylasPenceresi(urls: $0.urls, ac: $0.ac) }
@@ -58,7 +64,15 @@ struct KitapGorunumu: View {
                 let kunyeYazi = [k.yazar, k.yayinevi, k.yil].filter { !$0.isEmpty }.joined(separator: ", ")
                 if !kunyeYazi.isEmpty { Text(kunyeYazi).font(.subheadline).foregroundColor(.secondary) }
                 Button { tara = true } label: { Label(tx("Sayfa tara", "Scan pages"), systemImage: "camera.viewfinder").font(.headline).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
-                if k.tamam > 0 {
+                if k.belgeMi && k.tamam > 0 {
+                    Button { uret(k, ac: false) { [try Cikti.dosyaYaz($0, "pdf", Cikti.gorselPdf($0))] } } label: { Label(tx("PDF olarak paylaş", "Share as PDF"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered).disabled(mesgul != nil)
+                    HStack(spacing: 10) {
+                        Button { gorselKaydet(k, Cikti.sayfalar(k)) } label: { Label(tx("Görsel kaydet", "Save image"), systemImage: "photo").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
+                        Button { UIPasteboard.general.string = Cikti.sayfalar(k).map { $0.gecerliMetin }.joined(separator: "\n\n"); bilgi = tx("Metin kopyalandı", "Text copied") } label: { Label(tx("Metni kopyala", "Copy text"), systemImage: "doc.on.doc").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
+                    }
+                    if let b = bilgi { Text(b).font(.footnote).foregroundColor(.secondary) }
+                }
+                if k.tamam > 0 && !k.belgeMi {
                     Button { uret(k, ac: true) { [try Cikti.dosyaYaz($0, "epub", Cikti.epub($0))] } } label: { Label(tx("Papyrio'da aç", "Open in Papyrio"), systemImage: "book.fill").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered).disabled(mesgul != nil)
                     HStack(spacing: 10) {
                         cikti(tx("EPUB al", "Get EPUB"), "book", k) { [try Cikti.dosyaYaz($0, "epub", Cikti.epub($0))] }
@@ -79,6 +93,7 @@ struct KitapGorunumu: View {
         }
     }
 
+    private func gorselKaydet(_ k: Kitap, _ s: [Sayfa]) { FotoKaydi.kaydet(s.compactMap { Cikti.jpeg(k, $0) }) { h in bilgi = h == nil ? tx("Fotoğraflara kaydedildi", "Saved to Photos") : nil; hata = h } }
     private func cikti(_ ad: String, _ simge: String, _ k: Kitap, _ f: @escaping (Kitap) throws -> [URL]) -> some View {
         Button { uret(k, ac: false, f) } label: { VStack(spacing: 4) { Image(systemName: simge); Text(ad).font(.footnote.weight(.medium)) }.frame(maxWidth: .infinity, minHeight: 44) }.buttonStyle(.bordered).disabled(mesgul != nil)
     }
@@ -101,6 +116,7 @@ struct KitapGorunumu: View {
 
     @ViewBuilder private func islemler(_ k: Kitap, _ i: Int, _ s: Sayfa) -> some View {
         Button { depo.degistir(id, s.id) { $0.durum = .bekliyor }; motor.baslat(id) } label: { Label(tx("Yeniden oku", "Read again"), systemImage: "arrow.clockwise") }
+        Button { kirp = s } label: { Label(tx("Kenarları düzelt", "Adjust edges"), systemImage: "crop") }
         Button { depo.dondur(id, s.id, 1); motor.baslat(id) } label: { Label(tx("Sağa döndür", "Rotate right"), systemImage: "rotate.right") }
         Button { depo.dondur(id, s.id, -1); motor.baslat(id) } label: { Label(tx("Sola döndür", "Rotate left"), systemImage: "rotate.left") }
         if s.yari != nil { Button { depo.birlestir(id, s.id); motor.baslat(id) } label: { Label(tx("Çift sayfa değil, birleştir", "Not a spread, join"), systemImage: "rectangle") } }
@@ -141,6 +157,16 @@ struct KitapGorunumu: View {
     }
 }
 
+/// Sayfa görüntüsünü Fotoğraflar'a ekler (yalnız ekleme izni ister).
+enum FotoKaydi {
+    static func kaydet(_ d: [Data], _ bitti: @escaping (String?) -> Void) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { i in
+            guard i == .authorized || i == .limited else { DispatchQueue.main.async { bitti(tx("Fotoğraflara ekleme izni kapalı. Ayarlar > Papyrio Scan bölümünden açabilirsiniz.", "Permission to add photos is off. You can turn it on in Settings > Papyrio Scan.")) }; return }
+            PHPhotoLibrary.shared().performChanges({ for x in d { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: x, options: nil) } }) { ok, e in DispatchQueue.main.async { bitti(ok ? nil : (e?.localizedDescription ?? tx("Kaydedilemedi", "Could not save"))) } }
+        }
+    }
+}
+
 struct FotoSecici: UIViewControllerRepresentable {
     let secildi: ([NSItemProvider]) -> Void
     @Environment(\.dismiss) private var kapat
@@ -173,11 +199,18 @@ struct SayfaGorunumu: View {
     @State private var kutular: [Kutu] = []
     @State private var goster = true
     @FocusState private var yaziyor: Bool
+    @State private var kirp = false
+    @State private var bilgi: String?
     var body: some View {
         ZStack { Renk.zemin.ignoresSafeArea()
             if let s = depo.sayfa(kitap, sayfa) {
                 ScrollView { VStack(alignment: .leading, spacing: 14) {
                     Resim(url: depo.dosya(kitap, s.gorsel ?? s.kaynak), kenar: 1600).aspectRatio(s.en > 0 ? CGFloat(s.en) / CGFloat(s.boy) : 0.7, contentMode: .fit).overlay { if goster && s.durum == .tamam { KutuKatmani(kutular: kutular) } }.cornerRadius(6)
+                    HStack(spacing: 10) {
+                        Button { kirp = true } label: { Label(tx("Kenarları düzelt", "Adjust edges"), systemImage: "crop").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                        Button { if let k = depo.kitap(kitap), let d = Cikti.jpeg(k, s) { FotoKaydi.kaydet([d]) { bilgi = $0 ?? tx("Fotoğraflara kaydedildi", "Saved to Photos") } } } label: { Label(tx("Görsel kaydet", "Save image"), systemImage: "photo").frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                    }
+                    if let b = bilgi { Text(b).font(.footnote).foregroundColor(.secondary) }
                     Toggle(tx("Okunan kelimeleri göster", "Show the words that were read"), isOn: $goster).font(.subheadline)
                     if let u = s.uyari { Label(u, systemImage: "hand.raised").font(.subheadline).foregroundColor(Renk.vurgu) }
                     if let h = s.hata { Label(h, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundColor(.red) }
@@ -186,6 +219,7 @@ struct SayfaGorunumu: View {
                     HStack { Button(tx("Düzeltmeyi kaydet", "Save correction")) { depo.degistir(kitap, sayfa) { $0.duzeltilmis = metin == $0.metin ? nil : metin }; motor.tekrarBak(kitap, sayfa); yaziyor = false }.buttonStyle(.borderedProminent).disabled(metin == s.gecerliMetin)
                         if s.duzeltilmis != nil { Button(tx("Geri al", "Undo")) { depo.degistir(kitap, sayfa) { $0.duzeltilmis = nil }; metin = s.metin }.buttonStyle(.bordered) } }
                 }.padding(16) }
+                .fullScreenCover(isPresented: $kirp) { KirpmaGorunumu(kitap: kitap, sayfa: sayfa) }
                 .onAppear { yukle(s) }.onChange(of: s.metin) { _ in yukle(depo.sayfa(kitap, sayfa) ?? s) }
             }
         }.navigationTitle(tx("Sayfa \((depo.kitap(kitap)?.sayfalar.firstIndex { $0.id == sayfa } ?? 0) + 1)", "Page \((depo.kitap(kitap)?.sayfalar.firstIndex { $0.id == sayfa } ?? 0) + 1)")).navigationBarTitleDisplayMode(.inline)

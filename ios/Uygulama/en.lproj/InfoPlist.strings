@@ -1,1 +1,2 @@
 "NSCameraUsageDescription" = "The camera is used to scan book pages and read ISBN barcodes. Images never leave your phone.";
+"NSPhotoLibraryAddUsageDescription" = "Scanned pages are saved to Photos when you tap Save image.";
