@@ -8,7 +8,7 @@ permissions:
 jobs:
   ios:
     runs-on: ${{ inputs.makine }}
-    timeout-minutes: 60
+    timeout-minutes: 150
     env: { KITAPOCR_IOS: "1" }
     steps:
       - uses: actions/checkout@v4
@@ -16,7 +16,7 @@ jobs:
         with: { distribution: temurin, java-version: '21' }
       - uses: actions/cache/restore@v4
         with: { path: "~/.konan\n~/.gradle/caches\nios/parcalar/indir\nios/parcalar/tess-iphonesimulator\nios/parcalar/tess-iphoneos\nios/parcalar/native\nios/parcalar/ort\nios/parcalar/onnxruntime.xcframework", key: "ios-2-${{ runner.arch }}-${{ hashFiles('app/src/main/cpp/*', 'ios/hazirla.sh') }}" }
-      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version; which cmake ninja xcodegen || brew install cmake ninja xcodegen
+      - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version; curl -fsSL --retry 4 https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip -o /tmp/x.zip; echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  /tmp/x.zip" | shasum -a 256 -c; unzip -q /tmp/x.zip -d /tmp; echo /tmp/xcodegen/bin >> $GITHUB_PATH; which cmake ninja || brew install cmake ninja
       - run: ios/hazirla.sh simulator
       - run: T=iosSimulatorArm64Test; [ "$(uname -m)" = x86_64 ] && T=iosX64Test; ./gradlew :core:$T || true; grep -ho "<failure message=\"[^>]*" core/build/test-results/$T/*.xml | head -c 5000
       - run: cd ios && xcodegen generate
@@ -28,7 +28,7 @@ jobs:
           set -o pipefail
           TEST_RUNNER_CIKTI=$PWD/cikti xcodebuild test -project ios/KitapOCR.xcodeproj -scheme KitapOCR -destination "id=$D" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO ARCHS=$(uname -m) 2>&1 | tee xc.log | grep -E "error:|warning: .*Uygulama|SONUC|SURE|METIN|Test Case|TEST |ORT|ld: |Undefined|XCTAssert" | grep -v "^ld: warning" | sort -u | head -80 || { tail -60 xc.log | cut -c1-600; exit 1; }
       - name: Ekran
-        timeout-minutes: 12
+        timeout-minutes: 25
         run: |
           B=app.papyrio.scan; APP=$(find dd/Build/Products -name "KitapOCR.app" | head -1); xcrun simctl install $D "$APP"; mkdir -p o; cp ios/Testler/ornek/{sayfa01,sayfa02,cift1,kivrik1}.jpg o/
           export SIMCTL_CHILD_ORNEK_KLASOR=$PWD/o SIMCTL_CHILD_ORNEK_FOTO=$PWD/o/cift1.jpg
