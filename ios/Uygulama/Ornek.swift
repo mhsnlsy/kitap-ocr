@@ -5,7 +5,7 @@ enum Ornek {
     /// Doğrudan açılacak ekran ("-ekran sayfa" gibi).
     static var ekran: String? { UserDefaults.standard.string(forKey: "ekran") }
     /// Kamerasız ortamda (simülatör) çekilmiş sayılacak fotoğraf.
-    static var sahteFoto: Data? { ekran == "tara" ? ProcessInfo.processInfo.environment["ORNEK_FOTO"].flatMap { FileManager.default.contents(atPath: $0) } : nil }
+    static var sahteFoto: Data? { ekran == "tara" || UserDefaults.standard.bool(forKey: "sahte") ? ProcessInfo.processInfo.environment["ORNEK_FOTO"].flatMap { FileManager.default.contents(atPath: $0) } : nil }
     static func kur() {
         guard Depo.ortak.kitaplar.isEmpty, let y = ProcessInfo.processInfo.environment["ORNEK_KLASOR"] else { return }
         var k = Kitap(ad: tx("İşgal Yıllarında İstanbul", "The Harbour Under Watch")); k.yazar = tx("Örnek Yazar", "Sample Author"); k.yayinevi = tx("Örnek Yayınları", "Sample Press"); k.yil = "2026"; Depo.ortak.ekle(k)
