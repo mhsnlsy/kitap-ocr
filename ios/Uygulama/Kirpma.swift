@@ -33,32 +33,40 @@ struct KirpmaGorunumu: View {
 
     private func nokta(_ i: Int, _ b: CGSize) -> CGPoint { CGPoint(x: k[i * 2] * b.width, y: k[i * 2 + 1] * b.height) }
     private func tutamac(_ r: UIImage, _ b: CGSize) -> some View {
-        let q = Path { p in for i in 0..<4 { if i == 0 { p.move(to: nokta(i, b)) } else { p.addLine(to: nokta(i, b)) } }; p.closeSubpath() }
-        let dis = Path { p in p.addRect(CGRect(origin: .zero, size: b)); p.addPath(q) }
+        let q = cerceve(b); var dis = Path(CGRect(origin: .zero, size: b)); dis.addPath(q); let disi = dis
         return ZStack(alignment: .topLeading) {
-            dis.fill(Color.black.opacity(0.5), style: FillStyle(eoFill: true)); q.stroke(Renk.kenar, lineWidth: 2)
-            ForEach(0..<4, id: \.self) { i in Circle().fill(Renk.kenar.opacity(0.35)).frame(width: 26, height: 26).overlay { Circle().fill(Renk.kenar).frame(width: 10, height: 10) }.position(nokta(i, b)) }
+            disi.fill(Color.black.opacity(0.5), style: FillStyle(eoFill: true)); q.stroke(Renk.kenar, lineWidth: 2)
+            ForEach(0..<4, id: \.self) { i in kulp.position(nokta(i, b)) }
             if let t = tutulan { buyutec(r, t, b) }
-        }.contentShape(Rectangle().inset(by: -30)).gesture(DragGesture(minimumDistance: 0).onChanged { d in
-            if tutulan == nil { let u = (0..<4).map { hypot(nokta($0, b).x - d.startLocation.x, nokta($0, b).y - d.startLocation.y) }; guard let m = u.min(), m < 70 else { return }; tutulan = u.firstIndex(of: m); bas = k }
+        }.contentShape(Rectangle().inset(by: -30)).gesture(DragGesture(minimumDistance: 0).onChanged { d in surukle(d, b) }.onEnded { _ in tutulan = nil })
+    }
+    private var kulp: some View { ZStack { Circle().fill(Renk.kenar.opacity(0.35)).frame(width: 26, height: 26); Circle().fill(Renk.kenar).frame(width: 10, height: 10) } }
+    private func cerceve(_ b: CGSize) -> Path { var p = Path(); p.move(to: nokta(0, b)); for i in 1..<4 { p.addLine(to: nokta(i, b)) }; p.closeSubpath(); return p }
+    private func surukle(_ d: DragGesture.Value, _ b: CGSize) {
+            if tutulan == nil {
+                var yakin = 0, uz: CGFloat = .infinity
+                for i in 0..<4 { let n = nokta(i, b); let m: CGFloat = hypot(n.x - d.startLocation.x, n.y - d.startLocation.y); if m < uz { uz = m; yakin = i } }
+                guard uz < 70 else { return }; tutulan = yakin; bas = k
+            }
             guard let t = tutulan else { return }; var n = k
-            n[t * 2] = min(1, max(0, bas[t * 2] + d.translation.width / b.width)); n[t * 2 + 1] = min(1, max(0, bas[t * 2 + 1] + d.translation.height / b.height))
+            let yx: CGFloat = bas[t * 2] + d.translation.width / b.width, yy: CGFloat = bas[t * 2 + 1] + d.translation.height / b.height
+            n[t * 2] = min(1, max(0, yx)); n[t * 2 + 1] = min(1, max(0, yy))
             if IosCore.shared.cropOf(p: n.map { KotlinDouble(value: Double($0)) }) != nil { k = n }
-        }.onEnded { _ in tutulan = nil })
     }
     /// Parmak köşeyi örter: köşenin büyütülmüş hâli karşı üst köşede görünür.
     private func buyutec(_ r: UIImage, _ t: Int, _ b: CGSize) -> some View {
         let c: CGFloat = 110, z: CGFloat = 3, n = nokta(t, b)
-        return Image(uiImage: r).resizable().frame(width: b.width * z, height: b.height * z).offset(x: c / 2 - n.x * z, y: c / 2 - n.y * z).frame(width: c, height: c, alignment: .topLeading).background(Color.black).clipShape(Circle())
+        let kx: CGFloat = c / 2 - n.x * z, ky: CGFloat = c / 2 - n.y * z, yer: CGFloat = n.x < b.width / 2 ? b.width - c / 2 : c / 2
+        return Image(uiImage: r).resizable().frame(width: b.width * z, height: b.height * z).offset(x: kx, y: ky).frame(width: c, height: c, alignment: .topLeading).background(Color.black).clipShape(Circle())
             .overlay { ZStack { Circle().stroke(Renk.kenar, lineWidth: 2); Rectangle().fill(Renk.kenar).frame(width: 22, height: 1.5); Rectangle().fill(Renk.kenar).frame(width: 1.5, height: 22) } }
-            .position(x: n.x < b.width / 2 ? b.width - c / 2 : c / 2, y: c / 2).allowsHitTesting(false)
+            .position(x: yer, y: c / 2).allowsHitTesting(false)
     }
 
     private func yukle() {
         guard let s = depo.sayfa(kitap, sayfa) else { return }; let u = depo.dosya(kitap, s.kaynak)
         DispatchQueue.global(qos: .userInitiated).async {
             guard let g = Goruntu.oku(u, kenar: 1600) else { return }; let y: [UIImage.Orientation] = [.up, .right, .down, .left]
-            let d = UIImage(cgImage: g, scale: 1, orientation: y[s.ceyrek % 4]); let r = UIGraphicsImageRenderer(size: d.size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { _ in d.draw(at: .zero) }
+            let d = UIImage(cgImage: g, scale: 1, orientation: y[s.ceyrek % 4]); let f = UIGraphicsImageRendererFormat(); f.scale = 1; let r = UIGraphicsImageRenderer(size: d.size, format: f).image { _ in d.draw(at: .zero) }
             DispatchQueue.main.async { resim = r; if let c = s.kirpma, c != "-" { k = IosCore.shared.corners(crop: c).map { CGFloat($0.doubleValue) } } else { bul() } }
         }
     }

@@ -17,18 +17,11 @@ jobs:
         with: { distribution: temurin, java-version: '21' }
       - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version; curl -fsSL --retry 4 https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip -o /tmp/x.zip; echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  /tmp/x.zip" | shasum -a 256 -c; unzip -q /tmp/x.zip -d /tmp; echo /tmp/xcodegen/bin >> $GITHUB_PATH; which cmake ninja || brew install cmake ninja
       - run: SIM_ARCH=arm64 ios/hazirla.sh simulator
+      - run: (cd ios && xcodegen generate) && bash ios/paketle.sh # yalnız emülatör; çabuk denemek için
       - run: ios/hazirla.sh device
-      - run: cd ios && xcodegen generate
+      - run: bash ios/paketle.sh
       - name: Derleme denetimi
         run: |
           cd ios; set -o pipefail
           xcodebuild build -project KitapOCR.xcodeproj -scheme KitapOCR -configuration Release -destination generic/platform=iOS -derivedDataPath ../dd2 CODE_SIGNING_ALLOWED=NO 2>&1 | tee ../xc.log | grep -E "error:|BUILD |Undefined" || { tail -60 ../xc.log | cut -c1-600; exit 1; }
           xcodebuild build -project KitapOCR.xcodeproj -scheme KitapOCR -configuration Release -destination "generic/platform=iOS Simulator" -derivedDataPath ../dd3 CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO 2>&1 | tee ../xc.log | grep -E "error:|BUILD |Undefined" || { tail -60 ../xc.log | cut -c1-600; exit 1; }
-      - name: Paket
-        run: |
-          P=Papyrio-Scan-iPhone; mkdir -p $P/app/src/main $P/ios/parcalar; cp THIRD_PARTY_LICENSES.md $P/; cp -R app/src/main/cpp $P/app/src/main/
-          cp -R ios/KitapOCR.xcodeproj ios/Uygulama ios/Testler ios/project.yml $P/ios/; cp -R ios/parcalar/lib ios/parcalar/Modeller ios/parcalar/onnxruntime.xcframework $P/ios/parcalar/
-          cp -R "$(find dd3/Build/Products -name KitapOCR.app -maxdepth 3 | head -1)" "$P/Papyrio Scan (emulator).app"
-          zip -qry $P.zip $P; ls -la $P.zip; shasum -a 256 $P.zip
-          gh release delete iphone-paket --yes --cleanup-tag 2>/dev/null || true
-          gh release create iphone-paket $P.zip --prerelease --title "iPhone projesi (Xcode ile açılır)" --notes "Derlenmiş parçalarıyla Xcode projesi. Sürüm: $GITHUB_SHA"

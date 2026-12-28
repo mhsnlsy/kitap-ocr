@@ -73,16 +73,34 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
         guard izle, algila.feed(t: kucuk) else { return }
         izle = false; DispatchQueue.main.async { self.hazir?() }
     }
+    private static func bayt(_ f: Float) -> UInt8 { f < 0 ? 0 : f > 255 ? 255 : UInt8(f) }
     /// Karede belge kenarlarını arar; sabit ve belirginse true. Kareler yatay gelir, köşeler dik görüntüye çevrilir.
     private func belgeBak(_ p: CVPixelBuffer, _ y: UnsafeMutablePointer<UInt8>, _ w: Int, _ h: Int, _ s: Int, _ t: Double) -> Bool {
         guard let c0 = CVPixelBufferGetBaseAddressOfPlane(p, 1) else { return false }
         let c = c0.assumingMemoryBound(to: UInt8.self), cs = CVPixelBufferGetBytesPerRowOfPlane(p, 1), a = max(1, max(w, h) / 520), kw = w / a, kh = h / a
         var d = Data(count: kw * kh * 3)
         d.withUnsafeMutableBytes { q in let o = q.bindMemory(to: UInt8.self)
-            for j in 0..<kh { for i in 0..<kw { let x = i * a, v = j * a; let l = Float(y[v * s + x]); let e = (v / 2) * cs + (x / 2) * 2; let u = Float(c[e]) - 128, r = Float(c[e + 1]) - 128; let n = (j * kw + i) * 3
-                o[n] = UInt8(max(0, min(255, l + 1.402 * r))); o[n + 1] = UInt8(max(0, min(255, l - 0.344 * u - 0.714 * r))); o[n + 2] = UInt8(max(0, min(255, l + 1.772 * u))) } } }
+            for j in 0..<kh {
+                let v = j * a
+                for i in 0..<kw {
+                    let x = i * a, e = (v / 2) * cs + (x / 2) * 2, n = (j * kw + i) * 3
+                    let l = Float(y[v * s + x]), u = Float(c[e]) - 128, r = Float(c[e + 1]) - 128
+                    let kirmizi: Float = l + 1.402 * r
+                    let yu: Float = 0.344 * u, yr: Float = 0.714 * r
+                    let yesil: Float = l - yu - yr
+                    let mavi: Float = l + 1.772 * u
+                    o[n] = Kamera.bayt(kirmizi); o[n + 1] = Kamera.bayt(yesil); o[n + 2] = Kamera.bayt(mavi)
+                }
+            }
+        }
         let q = IosCore.shared.edges(rgb: d, w: Int32(kw), h: Int32(kh), quarters: w > h ? 1 : 0); let tamam = sabit.feed(q: q, now: Int64(t * 1000))
-        let g = sabit.shown.map { m in (0..<4).map { CGPoint(x: CGFloat(m.p.get(index: Int32($0 * 2))), y: CGFloat(m.p.get(index: Int32($0 * 2 + 1)))) } }; let r = CGFloat(min(w, h)) / CGFloat(max(w, h))
+        var g: [CGPoint]?
+        if let m = sabit.shown {
+            var l: [CGPoint] = []
+            for i in 0..<4 { let px = m.p.get(index: Int32(i * 2)), py = m.p.get(index: Int32(i * 2 + 1)); l.append(CGPoint(x: CGFloat(px), y: CGFloat(py))) }
+            g = l
+        }
+        let r: CGFloat = CGFloat(min(w, h)) / CGFloat(max(w, h))
         DispatchQueue.main.async { self.kose = g; self.oran = r }
         return tamam
     }
@@ -110,8 +128,13 @@ struct BarkodGorunumu: View {
 
 struct KoseCizgisi: View {
     let kose: [CGPoint]
+    private func cizgi(_ b: CGSize) -> Path {
+        var p = Path()
+        for (i, k) in kose.enumerated() { let n = CGPoint(x: k.x * b.width, y: k.y * b.height); if i == 0 { p.move(to: n) } else { p.addLine(to: n) } }
+        p.closeSubpath(); return p
+    }
     var body: some View { GeometryReader { g in
-        let y = Path { p in for (i, k) in kose.enumerated() { let n = CGPoint(x: k.x * g.size.width, y: k.y * g.size.height); if i == 0 { p.move(to: n) } else { p.addLine(to: n) } }; p.closeSubpath() }
+        let y = cizgi(g.size)
         ZStack { y.fill(Renk.kenar.opacity(0.22)); y.stroke(Renk.kenar, style: StrokeStyle(lineWidth: 3, lineJoin: .round)) } } }
 }
 
