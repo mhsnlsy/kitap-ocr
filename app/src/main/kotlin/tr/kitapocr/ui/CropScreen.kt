@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -102,11 +101,11 @@ fun CropScreen(c: AppContainer, nav: NavController, pageId: Long) {
         progress?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ bmp?.let { auto(it) } }, Modifier.weight(1f), enabled = progress == null && bmp != null) { Text(tx("Otomatik bul", "Find edges")) }
-                OutlinedButton({ pts = Quad.FULL.p }, Modifier.weight(1f), enabled = progress == null && bmp != null) { Text(tx("Tüm fotoğraf", "Whole photo")) }
+                DarkOutlined({ bmp?.let { auto(it) } }, Modifier.weight(1f), enabled = progress == null && bmp != null) { Text(tx("Otomatik bul", "Find edges")) }
+                DarkOutlined({ pts = Quad.FULL.p }, Modifier.weight(1f), enabled = progress == null && bmp != null) { Text(tx("Tüm fotoğraf", "Whole photo")) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ nav.popBackStack() }, Modifier.weight(1f)) { Text(tx("Vazgeç", "Cancel")) }
+                DarkOutlined({ nav.popBackStack() }, Modifier.weight(1f)) { Text(tx("Vazgeç", "Cancel")) }
                 Button({ scope.launch {
                     progress = 0f; msg = tx("Sayfa düzleştirilip okunuyor…", "Straightening and reading the page…")
                     c.repo.setCrop(pageId, if (Quad(pts).distance(Quad.FULL) < .005f) "-" else Quad(pts).encode())
@@ -119,3 +118,9 @@ fun CropScreen(c: AppContainer, nav: NavController, pageId: Long) {
 }
 
 val EDGE = Color(0xFFDDBB80)
+
+/** Siyah zeminde okunaklı çerçeveli düğme (temanın kahverengisi siyahta seçilmiyor). */
+@Composable
+internal fun DarkOutlined(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
+    androidx.compose.material3.OutlinedButton(onClick, modifier, enabled, colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEADFC8), disabledContentColor = Color(0x80EADFC8)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8C8272)), content = content)

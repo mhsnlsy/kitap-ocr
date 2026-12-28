@@ -50,7 +50,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -409,7 +408,7 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
     // Önizleme ile düğmeler ayrı alanlarda: sayfanın hiçbir yeri panelin altında kalmaz
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ finish() }) { Text(tx("Bitir", "Finish")) }
+            DarkOutlined({ finish() }) { Text(tx("Bitir", "Finish")) }
             FilledTonalButton({ torch = !torch }) { Text(if (torch) tx("Işık: açık", "Light: on") else tx("Işık: kapalı", "Light: off")) }
             if (!doc) FilledTonalButton({ options = !options }) { Text(if (options) tx("Gizle", "Hide") else tx("Seçenekler", "Options")) }
         }
@@ -466,9 +465,9 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                 }
             }
             if (liveDone) {
-                if (liveDup) OutlinedButton({ liveAction.trySend(3) }, Modifier.fillMaxWidth()) { Text(tx("Tekrar değil, dahil et", "Not a duplicate, include")) }
+                if (liveDup) DarkOutlined({ liveAction.trySend(3) }, Modifier.fillMaxWidth()) { Text(tx("Tekrar değil, dahil et", "Not a duplicate, include")) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ liveAction.trySend(2) }, Modifier.weight(1f)) { Text(tx("Tekrar tara", "Scan again")) }
+                    DarkOutlined({ liveAction.trySend(2) }, Modifier.weight(1f)) { Text(tx("Tekrar tara", "Scan again")) }
                     Button({ liveAction.trySend(1) }, Modifier.weight(1f)) { Text(if (doc) tx("Bitti", "Done") else tx("Devam et", "Continue")) }
                 }
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

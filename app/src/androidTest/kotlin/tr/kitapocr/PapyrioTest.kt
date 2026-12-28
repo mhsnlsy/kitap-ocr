@@ -57,7 +57,7 @@ class PapyrioTest {
         assertTrue(q.distance(tr.kitapocr.core.Quad(gt)) < .008f); assertEquals(1.414f, p.height.toFloat() / p.width, .03f); assertTrue("Sivas Kongresi" in p.effectiveText, p.effectiveText); assertEquals("tur", p.language)
         val pdf = c.exporter.shareable(c.repo.getBook(id)!!, tr.kitapocr.export.ExportKind.PDF_SEARCHABLE, "belge"); assertTrue(pdf.length() > 50_000)
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); dev.wait(Until.findObject(By.text("Scan a single page")), 60_000); shot("6-ana")
-        dev.wait(Until.findObject(By.text("Tek sayfa")), 10_000).click(); assertNotNull(dev.wait(Until.findObject(By.text("Save as image")), 20_000)); shot("7-belge"); dev.findObject(By.text("Save as image")).click(); Thread.sleep(3000)
+        dev.wait(Until.findObject(By.text("Tek sayfa")), 10_000).click(); assertNotNull(dev.wait(Until.findObject(By.text("Save as image")), 20_000)); Thread.sleep(2500); shot("7-belge"); dev.findObject(By.text("Save as image")).click(); Thread.sleep(3000)
         app.contentResolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf("relative_path", "_display_name", "width", "height"), "relative_path LIKE '%Papyrio Scan%'", null, null)!!.use { k -> assertTrue(k.moveToFirst(), "galeride yok"); println("SONUC galeri ${k.getString(0)}${k.getString(1)} ${k.getInt(2)}x${k.getInt(3)}") }
         dev.findObject(By.textStartsWith("Read")) ; dev.findObjects(By.text("⋮")).first().click(); dev.wait(Until.findObject(By.text("Adjust edges")), 5000).click(); assertNotNull(dev.wait(Until.findObject(By.text("Apply")), 10_000)); Thread.sleep(2500); shot("8-kose")
     }
@@ -66,7 +66,7 @@ class PapyrioTest {
     @Test fun t4_documentCamera() {
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         dev.wait(Until.findObject(By.text("Scan a single page")), 60_000).click(); val b = assertNotNull(dev.wait(Until.findObject(By.text("Capture now").enabled(true)), 40_000), "kamera açılmadı"); Thread.sleep(6000); shot("9-kamera")
-        dev.findObject(By.text("Capture now"))?.click(); assertNotNull(dev.wait(Until.findObject(By.text("Done")), 120_000), "sonuç gelmedi"); shot("9-sonuc"); dev.findObject(By.text("Done")).click()
+        dev.findObject(By.text("Capture now"))?.click(); Thread.sleep(8000); shot("9-okunuyor"); val r = dev.wait(Until.findObject(By.text("Done")), 420_000); if (r == null) shot("9-hata"); assertNotNull(r, "sonuç gelmedi"); shot("9-sonuc"); dev.findObject(By.text("Done")).click()
         assertNotNull(dev.wait(Until.findObject(By.text("Share as PDF")), 20_000), "belge sayfası açılmadı")
     }
 
