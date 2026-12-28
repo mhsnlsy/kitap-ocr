@@ -18,6 +18,8 @@ Apache-2.0 tam metni: https://www.apache.org/licenses/LICENSE-2.0 — MIT: https
 
 Not: İstenen PP-OCRv5 yerine PP-OCRv6 kullanılmıştır (bkz. README, "Dürüst sınırlamalar").
 
+Test fotoğrafları (`app/src/androidTest/assets/en-*.jpg`): https://github.com/mzucker/page_dewarp örnek girdileri (MIT, Matt Zucker); kitap: Farmer, *The Boston Cooking-School Cook Book* (kamu malı). Uygulamayla dağıtılmaz.
+
 ## SCOWL (en_words.txt.gz)
 
 ```

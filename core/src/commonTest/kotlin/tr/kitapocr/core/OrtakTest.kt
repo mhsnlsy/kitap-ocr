@@ -68,6 +68,7 @@ class OrtakTest {
         if (!Lexicon.available) return@with // iPhone çekirdek testinde sözlük dosyası yok
         assertTrue(Lexicon.contains("Understanding")); assertTrue(Lexicon.contains("INDIVIDUAL")); assertTrue(!Lexicon.contains("yazılmış"))
         assertEquals("the understanding of a well-known man", Dehyphenate.apply("the under-\nstanding of a well-\nknown man"))
+        assertEquals("for frying potatoes", Dehyphenate.apply("for fry.\ning potatoes")); assertEquals("the end.\nand then", Dehyphenate.apply("the end.\nand then"))
         assertEquals("twentieth-century", Dehyphenate.join("twentieth", '-', "century"))
         fun w(t: String) = WordBox(t, .1f, .1f, .1f, .02f, .9f)
         assertEquals("with It café Istanbul", Consensus.repairAll(listOf(w("wıth"), w("It"), w("café"), w("Istanbul"))).joinToString(" ") { it.text })
@@ -75,6 +76,7 @@ class OrtakTest {
     @Test fun dilTanima() {
         assertEquals("en", BookLang.detect("In the winter of 1919 the daily life of the port changed beyond recognition and passengers were searched without explanation by the guards."))
         assertEquals("tr", BookLang.detect("Limana giren her geminin yükü ayrıntılı olarak kayda geçiriliyordu ve bu kayıtlar daha sonra bir depoda saklandı; ancak çok azı bugüne kadar geldi, çünkü bir yangın çıktı."))
+        assertEquals("en", BookLang.detect("Dusner phonology is allowing a word to phonologically consist of monosyllable, disyllable, and the polysyllable up to six syllables. /ki/ [ki] small /snontu/ [snon.tu] person /ripyor/ in law /yaprok/ [jap.rok] forget /embreva/ water /watako/ strong /riveu/ sorry /amrokep/ octopus /apai/ bow"))
         assertEquals(null, BookLang.detect("The end of it")); assertEquals("tr", BookLang.current)
         assertEquals("en", BookLang.majority("tr", listOf("tur" to 50, "eng" to 300))); assertEquals("tr", BookLang.majority("tr", emptyList())); assertEquals("tr", BookLang.majority("en", listOf("tur" to 50, "eng" to 9)))
         for ((k, v) in listOf("tur" to "tr", "tr-TR" to "tr", "eng" to "en", "en" to "en", "de" to "en", "" to "tr")) assertEquals(v, BookLang.of(k), k)

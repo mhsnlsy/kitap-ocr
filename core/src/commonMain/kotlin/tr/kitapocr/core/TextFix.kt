@@ -6,6 +6,7 @@ object Dehyphenate {
     /** Bölünmüş sözcüğün sonraki parçası: harfler, kesme işaretli ek, iç tireler ve ARDINDAKİ noktalama + dipnot sayısı. */
     private const val TAIL = "(\\p{L}[\\p{L}\\p{M}]*)((?:['\\u2019]\\p{L}+)?(?:-\\p{L}+)*[.,;:!?\\u2026)\\]\\u00BB\"\\u201D'\\u2019]*(?:[0-9]{1,3}(?=\\s|$))?)"
     private val inPage = Regex("(?<![\\p{L}\\p{M}])([\\p{L}\\p{M}]{2,})([$HY])[ \\t]*\\r?\\n([ \\t]*\\r?\\n)?[ \\t]*(\\p{L}[\\p{L}\\p{M}]*)")
+    private val dotHyphen = Regex("(?<![\\p{L}\\p{M}.])(\\p{L}{3,})\\.[ \\t]*\\r?\\n[ \\t]*(\\p{Ll}{2,})(?![\\p{L}\\p{M}])")
     private val numberRange = Regex("([0-9])[-\\u2013][ \\t]*\\r?\\n[ \\t]*([0-9])")
     private val endsHyphen = Regex("(?<![\\p{L}\\p{M}])([\\p{L}\\p{M}]{2,})([$HY])[ \\t]*$")
     private val startsWord = Regex("^\\s*$TAIL")
@@ -40,7 +41,8 @@ object Dehyphenate {
 
     /** Satır sonunda tireyle bölünmüş sözcükleri birleştirir: "ya-\nzılmış" → "yazılmış", "sosyo-\nekonomik" → "sosyo-ekonomik". */
     fun apply(text: String): String {
-        var cur = text
+        // Solgun baskıda satır sonu tiresi nokta okunabilir ("fry." + "ing"): sonraki satır küçük harfle sürüyor ve bitişiği sözlükteyse birleştir
+        var cur = if (Lexicon.available) dotHyphen.replace(text) { m -> val g = m.groupValues[1] + m.groupValues[2]; if (Lexicon.contains(g) && !(Lexicon.contains(m.groupValues[2]) && m.groupValues[2].length > 3)) g else m.value } else text
         repeat(4) { // "siyasi-\nekonomik-\ntoplumsal" gibi zincirler için yinele
             val next = inPage.replace(cur) { m ->
                 val (a, h, para, b) = m.destructured

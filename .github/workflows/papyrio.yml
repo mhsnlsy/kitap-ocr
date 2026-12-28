@@ -1,0 +1,28 @@
+# Papyrio Scan ile Papyrio'yu aynı Android emülatörüne kurup "Papyrio'da aç"ı dener.
+name: Papyrio ile birlikte
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { KITAPOCR_ABI: x86_64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: Emülatör hızlandırması
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: git clone -q --depth 1 https://github.com/mhsnlsy/okur-reader ../okur && cd ../okur && git log --oneline -1 && ./gradlew -q :app:assembleDebug && ls -la app/build/outputs/apk/debug
+      - run: chmod +x gradlew && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, ram-size: 4096M, disable-animations: true, script: bash scripts/papyrio-emulator.sh }
+      - name: Ekranlar
+        if: always()
+        run: |
+          [ -d ekran ] || exit 0; pip install -q --break-system-packages pillow || true; cd ekran
+          for f in *.png; do python3 -c "import sys;from PIL import Image;i=Image.open(sys.argv[1]).convert('RGB');i.thumbnail((700,1400));i.save(sys.argv[1][:-3]+'jpg',quality=70)" "$f"; done
+          tar czf ../e.tgz *.jpg && echo "@@BAS" && base64 -w 180 ../e.tgz && echo "@@SON"

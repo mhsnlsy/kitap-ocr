@@ -88,7 +88,8 @@ android {
         targetSdk = 35
         versionCode = 16
         versionName = "1.8.0"
-        ndk { abiFilters += listOf("arm64-v8a") } // Galaxy S21 FE (Snapdragon 888 / Exynos 2100) 64 bit ARM
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf(System.getenv("KITAPOCR_ABI") ?: "arm64-v8a") } // Galaxy S21 FE (Snapdragon 888 / Exynos 2100) 64 bit ARM
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DNATIVE_SRC=${nativeOut.absolutePath}", "-DANDROID_STL=c++_static")
@@ -166,6 +167,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation(kotlin("test"))
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     // Robolectric'in Android çalışma zamanı da Gradle deposundan gelir; test sırasında ağ gerekmez
     robolectricRuntime("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
 }
