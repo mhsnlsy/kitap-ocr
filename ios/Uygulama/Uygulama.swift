@@ -71,10 +71,10 @@ struct Kitaplik: View {
                 }.padding(32)
             } else {
                 List {
-                    Button { belgeAc() } label: { Label(tx("Tek sayfa tara", "Scan a single page"), systemImage: "doc.viewfinder").font(.body.weight(.medium)).foregroundColor(Renk.vurgu).frame(maxWidth: .infinity, minHeight: 34) }.listRowBackground(Renk.kart)
-                    ForEach(depo.kitaplar) { k in
+                    Section { Button { belgeAc() } label: { Label(tx("Tek sayfa tara", "Scan a single page"), systemImage: "doc.viewfinder").font(.body.weight(.medium)).foregroundColor(Renk.vurgu).frame(maxWidth: .infinity, minHeight: 34) }.listRowBackground(Renk.kart) }
+                    Section { ForEach(depo.kitaplar) { k in
                         NavigationLink(tag: k.id, selection: $ac) { KitapGorunumu(id: k.id) } label: { satir(k) }.listRowBackground(Renk.kart)
-                    }
+                    } }
                 }.listStyle(.insetGrouped).saydam()
             }
         }
