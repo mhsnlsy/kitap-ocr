@@ -17,6 +17,11 @@ SERİ TARAMA
 • Cilt kenarında kıvrılan satırlar düzleşir, kenardan giren parmak silinir.
 • Aynı sayfayı iki kez çekersen işaretlenir ve kitaba girmez.
 
+TEK SAYFA
+• Belgeyi göster; kenarlarını bulsun, eğikliğini düzeltsin, kırpsın.
+• Köşeleri istersen parmağınla ayarla.
+• PDF olarak paylaş, görsel olarak kaydet ya da metnini kopyala.
+
 KİTAP GİBİ KİTAP
 • İç kapak, künye, içindekiler ve bölümler ayrı ayrı tanınır.
 • Dipnotlar metindeki yerine bağlanır ve destekleyen okuyucularda okuduğun sayfada açılır.
@@ -38,6 +43,8 @@ Papyrio eReader yüklüyse kitabını oradan okumaya devam edebilirsin.
 Yalnızca taramaya hakkın olan kitapları tara.
 
 ## Bu sürümdeki yenilikler
+• Tek sayfa tara: belgenin kenarları kendiliğinden bulunur ve sayfa düzleştirilir
+• Sonucu görsel ya da PDF olarak kaydetme
 • İngilizce arayüz ve İngilizce kitap desteği
 • Sayfanın dili kendiliğinden tanınıyor
 • Papyrio'da aç düğmesi
