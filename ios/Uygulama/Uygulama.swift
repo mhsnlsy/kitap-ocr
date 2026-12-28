@@ -19,6 +19,11 @@ extension View {
     @ViewBuilder func saydam() -> some View { if #available(iOS 16, *) { scrollContentBackground(.hidden).background(Renk.zemin.ignoresSafeArea()) } else { background(Renk.zemin.ignoresSafeArea()) } }
 }
 
+extension View {
+    /// Metin düzenleyicinin beyaz zeminini kaldırır.
+    @ViewBuilder func seffafYazi() -> some View { if #available(iOS 16, *) { scrollContentBackground(.hidden) } else { self } }
+}
+
 struct KokGorunum: View {
     @EnvironmentObject var depo: Depo
     var body: some View {

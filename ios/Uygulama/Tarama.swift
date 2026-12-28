@@ -142,7 +142,8 @@ struct TaramaGorunumu: View {
                         Button { yenile = kimlikler.first; sayi -= kimlikler.count; siradaki(ayni: true) } label: { Text(tx("Tekrar tara", "Scan again")).frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
                         Button { devam() } label: { Text(tx("Devam et", "Continue")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
                     }
-                } else { Button { cek() } label: { Text(tx("Şimdi çek", "Capture now")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent).disabled(asama != .bekliyor || kamera.sorun != nil) }
+                } else if kamera.sorun != nil { Button { if AVCaptureDevice.authorizationStatus(for: .video) == .denied, let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } else { kapat() } } label: { Text(AVCaptureDevice.authorizationStatus(for: .video) == .denied ? tx("Ayarları aç", "Open Settings") : tx("Kapat", "Close")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
+                } else { Button { cek() } label: { Text(tx("Şimdi çek", "Capture now")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(asama == .bekliyor ? Renk.vurguUstu : .white.opacity(0.6)) }.buttonStyle(.borderedProminent).disabled(asama != .bekliyor || kamera.sorun != nil) }
             }.padding(16)
         }.background(Color.black.ignoresSafeArea()).foregroundColor(.white).environment(\.colorScheme, .dark).tint(Renk.vurgu)
         .onAppear { Motor.ortak.durdur(); UIApplication.shared.isIdleTimerDisabled = true; kamera.hazir = { if asama == .bekliyor { cek() } }; kamera.ac(); kamera.bekle(ayni: true); if Ornek.sahteFoto != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { cek() } } }

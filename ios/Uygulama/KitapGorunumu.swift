@@ -182,7 +182,7 @@ struct SayfaGorunumu: View {
                     if let u = s.uyari { Label(u, systemImage: "hand.raised").font(.subheadline).foregroundColor(Renk.vurgu) }
                     if let h = s.hata { Label(h, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundColor(.red) }
                     if s.dusuk > 0 { Text(tx("Turuncu işaretli \(s.dusuk) kelime emin olunmadan okundu; metinde kontrol edin.", "\(s.dusuk) word(s) marked orange are uncertain; check them in the text.")).font(.footnote).foregroundColor(.secondary) }
-                    TextEditor(text: $metin).focused($yaziyor).font(.system(.body, design: .serif)).frame(minHeight: 340).padding(8).background(Renk.kart).cornerRadius(8).accessibilityLabel(tx("Sayfa metni", "Page text"))
+                    TextEditor(text: $metin).focused($yaziyor).font(.system(.body, design: .serif)).frame(minHeight: 340).seffafYazi().padding(8).background(Renk.kart).cornerRadius(8).accessibilityLabel(tx("Sayfa metni", "Page text"))
                     HStack { Button(tx("Düzeltmeyi kaydet", "Save correction")) { depo.degistir(kitap, sayfa) { $0.duzeltilmis = metin == $0.metin ? nil : metin }; motor.tekrarBak(kitap, sayfa); yaziyor = false }.buttonStyle(.borderedProminent).disabled(metin == s.gecerliMetin)
                         if s.duzeltilmis != nil { Button(tx("Geri al", "Undo")) { depo.degistir(kitap, sayfa) { $0.duzeltilmis = nil }; metin = s.metin }.buttonStyle(.bordered) } }
                 }.padding(16) }
