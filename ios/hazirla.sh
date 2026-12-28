@@ -23,7 +23,7 @@ if [ ! -d "$D/onnxruntime.xcframework" ]; then
   unzip -qo "$D/indir/ort.nupkg" 'runtimes/ios/*' 'build/native/include/*' -d "$D/ort"; unzip -qo "$D/ort/runtimes/ios/native/onnxruntime.xcframework.zip" -d "$D"
   find "$D/onnxruntime.xcframework" | head -40; rm "$D/indir/ort.nupkg"
 fi
-if [ "$KIND" = device ]; then SDK=iphoneos; T=IosArm64; F=iosArm64; elif [ "$(uname -m)" = x86_64 ]; then SDK=iphonesimulator; T=IosX64; F=iosX64; else SDK=iphonesimulator; T=IosSimulatorArm64; F=iosSimulatorArm64; fi
+if [ "$KIND" = device ]; then SDK=iphoneos; T=IosArm64; F=iosArm64; elif [ "${SIM_ARCH:-$(uname -m)}" = x86_64 ]; then SDK=iphonesimulator; T=IosX64; F=iosX64; else SDK=iphonesimulator; T=IosSimulatorArm64; F=iosSimulatorArm64; fi
 A=arm64; [ "$F" = iosX64 ] && A=x86_64
 cmake -S "$ROOT/app/src/main/cpp" -B "$D/tess-$SDK" -G Ninja -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$SDK -DCMAKE_OSX_ARCHITECTURES=$A -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_BUILD_TYPE=Release -DNATIVE_SRC="$N" > /dev/null
 cmake --build "$D/tess-$SDK"
