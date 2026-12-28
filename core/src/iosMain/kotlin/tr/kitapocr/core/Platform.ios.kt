@@ -38,8 +38,12 @@ internal actual fun deflate(b: ByteArray): ByteArray = memScoped {
     } }
     deflateEnd(z.ptr); out.copyOf(n)
 }
-internal actual fun forEachLexiconWord(f: (String) -> Unit): Boolean {
-    val path = NSBundle.mainBundle.pathForResource("tr_words", "txt") ?: IosCore.lexiconPath ?: return false
+@kotlin.native.concurrent.ThreadLocal
+private object Slot { var v: String? = null }
+internal actual fun langSlot(): String? = Slot.v
+internal actual fun setLangSlot(v: String?) { Slot.v = v }
+internal actual fun forEachLexiconWord(lang: String, f: (String) -> Unit): Boolean {
+    val path = NSBundle.mainBundle.pathForResource("${lang}_words", "txt") ?: IosCore.lexiconDir?.let { "$it/${lang}_words.txt" } ?: return false
     val d = NSData.dataWithContentsOfFile(path)?.toBytes() ?: return false
     var a = 0; for (i in d.indices) if (d[i] == 10.toByte()) { f(d.decodeToString(a, i).trimEnd('\r')); a = i + 1 }
     if (a < d.size) f(d.decodeToString(a, d.size)); return true

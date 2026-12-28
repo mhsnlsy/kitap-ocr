@@ -17,6 +17,8 @@ struct Sayfa: Identifiable, Codable, Equatable {
     var en = 0, boy = 0, kelime = 0, dusuk = 0
     var tekrar: Int64?, tekrarDegil = false
     var uyari: String?, hata: String?
+    /// Sayfanın okunduğu dil
+    var dil: String?
     var gecerliMetin: String { duzeltilmis ?? metin }
     var kaynak: String { yari ?? ozgun }
 }
@@ -25,6 +27,7 @@ struct Kitap: Identifiable, Codable, Equatable {
     var id = UUID()
     var ad: String, yazar = "", yayinevi = "", yil = "", isbn = ""
     var tarih = Date()
+    var dil: String?, dilSabit: Bool?
     var sayfalar: [Sayfa] = []
     var tamam: Int { sayfalar.filter { $0.durum == .tamam }.count }
 }

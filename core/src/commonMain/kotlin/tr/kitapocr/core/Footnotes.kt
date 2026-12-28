@@ -71,7 +71,7 @@ internal class Footnotes {
         val s = start(ls)
         if (s >= ls.size) { open = null; return ls }
         val body = ls.subList(0, s).toMutableList()
-        class Raw(val n: Int, val lines: ArrayList<String>)
+        class Raw(var n: Int, val lines: ArrayList<String>, val guess: Boolean = false)
         val found = ArrayList<Raw>()
         for (l in ls.subList(s, ls.size)) {
             val t = l.text; val cur = found.lastOrNull()
@@ -85,12 +85,16 @@ internal class Footnotes {
             val rest = (sup ?: num)?.second ?: bad ?: t
             when {
                 k != null && cur != null && k == cur.n -> cur.lines += rest           // numara iki kez okunmuş
-                k != null -> found += Raw(k, arrayListOf(rest))
+                k != null -> found += Raw(k, arrayListOf(rest), guess = sup == null && num == null)
                 cur != null -> cur.lines += t
                 else -> open?.lines?.add(t) ?: run { body += l }                       // sahipsiz satır kaybolmasın
             }
         }
         if (section != lastSection) lastSection = section
+        // Numarası okunamamış ilk not "öncekinin devamı" sanılır; metinde o numara yok ama 1 varsa numaralama bu sayfada yeniden başlamıştır
+        if (found.firstOrNull()?.guess == true && found[0].n > 1 && locate(body, found[0].n, 0 to 0) == null && locate(body, 1, 0 to 0) != null) {
+            val d = found[0].n - 1; for (r in found.takeWhile { it.guess }) r.n -= d
+        }
         // göndermeleri gövdede sırayla bul
         var at = 0 to 0; val places = arrayOfNulls<Triple<Int, Int, Int>>(found.size)
         for ((i, r) in found.withIndex()) locate(body, r.n, at)?.let { places[i] = it; at = it.first to it.third }

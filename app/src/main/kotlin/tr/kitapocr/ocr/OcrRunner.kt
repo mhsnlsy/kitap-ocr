@@ -1,5 +1,6 @@
 package tr.kitapocr.ocr
 
+import tr.kitapocr.tx
 import android.content.Context
 import android.graphics.Bitmap
 import kotlinx.coroutines.CancellationException
@@ -50,11 +51,14 @@ class Engines(private val ctx: Context, private val store: ModelStore, private v
         return paddle!!
     }
 
-    @Synchronized fun tesseract(): TesseractEngine {
+    private var tessLang = ""
+
+    /** [lang]: kitap dili ("tr"/"en"). Bellek için aynı anda tek dil yüklü tutulur. */
+    @Synchronized fun tesseract(lang: String): TesseractEngine {
         store.ensure()
-        if (tess == null || tessBest != prefs.tessBest) {
-            tess?.close(); tessBest = prefs.tessBest
-            tess = TesseractEngine(store.tessDir(tessBest).path)
+        if (tess == null || tessBest != prefs.tessBest || tessLang != lang) {
+            tess?.close(); tess = null; tessBest = prefs.tessBest; tessLang = lang
+            tess = TesseractEngine(store.tessDir(tessBest).path, tr.kitapocr.core.BookLang.tesseract(lang))
         }
         return tess!!
     }
@@ -103,12 +107,15 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
         return r.copy(words = words)
     }
 
-    fun runEngines(p: Prepared, choice: EngineChoice, onProgress: ((Float) -> Unit)? = null, onWords: ((List<WordBox>) -> Unit)? = null): OcrPageResult {
+    fun runEngines(p: Prepared, choice: EngineChoice, lang: String, onProgress: ((Float) -> Unit)? = null, onWords: ((List<WordBox>) -> Unit)? = null): OcrPageResult =
+        tr.kitapocr.core.BookLang.with(lang) { read(p, choice, lang, onProgress, onWords) }
+
+    private fun read(p: Prepared, choice: EngineChoice, lang: String, onProgress: ((Float) -> Unit)?, onWords: ((List<WordBox>) -> Unit)?): OcrPageResult {
         val raw = when (choice) {
-            EngineChoice.TESSERACT -> mapBack(engines.tesseract().recognize(p.rgb, p.gray), p.skew)
+            EngineChoice.TESSERACT -> mapBack(engines.tesseract(lang).recognize(p.rgb, p.gray), p.skew)
             EngineChoice.PADDLE -> mapBack(engines.paddle().recognize(p.processedForPaddle, onProgress, onWords), p.skew)
             EngineChoice.HYBRID -> {
-                val t = mapBack(engines.tesseract().recognize(p.rgb, p.gray), p.skew)
+                val t = mapBack(engines.tesseract(lang).recognize(p.rgb, p.gray), p.skew)
                 onProgress?.invoke(0.3f)
                 val d = mapBack(engines.paddle().recognize(p.processedForPaddle, { onProgress?.invoke(0.3f + 0.7f * it) }, onWords), p.skew)
                 HybridMerge.merge(t, d)
@@ -168,8 +175,8 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
         }
         currentCoroutineContext().ensureActive()
         val res = tr.kitapocr.core.PagePrep.clean(img, map, flat, finger)
-        val note = if (res.fingerOnText) "Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin."
-            else if (p.spreadMode == 2 && p.basePath == null && p.correctedText != null) "Elle düzeltilmiş sayfa ayrılmaz; önce düzeltmeyi geri alın." else null
+        val note = if (res.fingerOnText) tx("Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin.", "A finger covers part of the text, which cannot be read. Capture this page again.")
+            else if (p.spreadMode == 2 && p.basePath == null && p.correctedText != null) tx("Elle düzeltilmiş sayfa ayrılmaz; önce düzeltmeyi geri alın.", "A page you corrected by hand is not split; undo the correction first.") else null
         if (res.image === img) repo.setCleaned(id, null, note)
         else { val out = BitmapIo.toBitmap(res.image); try { repo.setCleaned(id, out, note) } finally { out.recycle() } }
     }
@@ -180,14 +187,14 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
      */
     suspend fun process(pageId: Long, choice: EngineChoice, onProgress: ((Float) -> Unit)? = null,
                         onWords: ((List<WordBox>) -> Unit)? = null, onReady: ((PageEntity) -> Unit)? = null): Result<PageEntity> {
-        val before = repo.getPage(pageId) ?: return Result.failure(IllegalStateException("Sayfa bulunamadı"))
+        val before = repo.getPage(pageId) ?: return Result.failure(IllegalStateException(tx("Sayfa bulunamadı", "Page not found")))
         return try {
             withEngines {
                 repo.mutatePage(pageId) { it.copy(status = PageStatus.RUNNING.name, error = null) }
                 try { autoOrient(before) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
                 // Temizlik başarısız olursa (ör. bellek) sayfa eldeki görüntüyle yine okunur
                 try { cleanPage(pageId) } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
-                val page = repo.mutatePage(pageId) { it.copy(status = PageStatus.RUNNING.name, error = null) } ?: error("Sayfa silinmiş")
+                val page = repo.mutatePage(pageId) { it.copy(status = PageStatus.RUNNING.name, error = null) } ?: error(tx("Sayfa silinmiş", "The page was deleted"))
                 onReady?.invoke(page)
                 val prepared = prepare(page)
                 var processedPath: String? = null
@@ -197,20 +204,27 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
                     FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }; bmp.recycle()
                     processedPath = f.path
                 }
-                val res = runEngines(prepared, choice, onProgress, onWords)
+                val book = repo.getBook(page.bookId)
+                var lang = tr.kitapocr.core.BookLang.of(book?.language)
+                var res = runEngines(prepared, choice, lang, onProgress, onWords)
+                if (book?.langAuto == true) tr.kitapocr.core.BookLang.detect(res.text)?.takeIf { it != lang }?.let {
+                    // Sayfa öteki dildeymiş: o dilin modeli ve sözlüğüyle bir kez daha okunur
+                    currentCoroutineContext().ensureActive(); lang = it; res = runEngines(prepared, choice, lang, onProgress, onWords)
+                }
                 currentCoroutineContext().ensureActive()
                 val saved = repo.mutatePage(pageId) { cur ->
                     // OCR sürerken sayfa döndürüldüyse kutular artık bu görüntüye uymaz: yeniden sıraya al
                     if (cur.imagePath != page.imagePath) cur.copy(status = PageStatus.PENDING.name)
                     else cur.copy(
-                        status = PageStatus.DONE.name, engine = res.engine, language = "tur",
+                        status = PageStatus.DONE.name, engine = res.engine, language = tr.kitapocr.core.BookLang.tesseract(lang),
                         ocrJson = OcrJson.encodeToString(res), ocrText = res.text,
                         durationMs = res.durationMs, meanConf = res.meanConfidence, wordCount = res.words.size,
                         processedPath = processedPath, error = null,
                         correctedText = cur.correctedText?.takeIf { it != res.text },
                     )
-                } ?: error("Sayfa silinmiş")
+                } ?: error(tx("Sayfa silinmiş", "The page was deleted"))
                 repo.refreshDuplicates(pageId)
+                repo.refreshLanguage(page.bookId)
                 Result.success(repo.getPage(pageId) ?: saved)
             }
         } catch (e: CancellationException) {

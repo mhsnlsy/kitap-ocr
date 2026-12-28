@@ -53,6 +53,10 @@ val fetchModels by tasks.registering {
             File(modelsOut, "tessdata_best/tur.traineddata"), "e0c3338dc17503dc7d335a507c9ae01b2b46cfd07561171e1e1ac55d85e8e438")
         download("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/tur.traineddata",
             File(modelsOut, "tessdata_fast/tur.traineddata"), "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7")
+        download("https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/eng.traineddata",
+            File(modelsOut, "tessdata_best/eng.traineddata"), "8280aed0782fe27257a68ea10fe7ef324ca0f8d85bd2fd145d1c2b560bcb66ba")
+        download("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata",
+            File(modelsOut, "tessdata_fast/eng.traineddata"), "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2")
     }
 }
 
@@ -82,8 +86,8 @@ android {
         applicationId = "tr.kitapocr.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.7.0"
+        versionCode = 16
+        versionName = "1.8.0"
         ndk { abiFilters += listOf("arm64-v8a") } // Galaxy S21 FE (Snapdragon 888 / Exynos 2100) 64 bit ARM
         externalNativeBuild {
             cmake {

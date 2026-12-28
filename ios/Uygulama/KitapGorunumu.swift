@@ -6,10 +6,15 @@ import KitapCore
 
 enum IosKopru { static func isbn(_ s: String) -> String? { IosCore.shared.isbn(raw: s) } }
 
-struct Paylas: Identifiable { let id = UUID(); let urls: [URL] }
+struct Paylas: Identifiable { let id = UUID(); let urls: [URL]; var ac = false }
 struct PaylasPenceresi: UIViewControllerRepresentable {
-    let urls: [URL]
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: urls, applicationActivities: nil) }
+    let urls: [URL]; var ac = false
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let v = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        // "Papyrio'da aç": yalnız dosyayı açabilecek uygulamalar öne çıksın
+        if ac { v.excludedActivityTypes = [.airDrop, .mail, .message, .print, .copyToPasteboard, .assignToContact, .addToReadingList, .saveToCameraRoll, .markupAsPDF] }
+        return v
+    }
     func updateUIViewController(_ v: UIActivityViewController, context: Context) {}
 }
 
@@ -32,19 +37,19 @@ struct KitapGorunumu: View {
         ZStack { Renk.zemin.ignoresSafeArea(); if let k = depo.kitap(id) { icerik(k) } }
             .navigationTitle(depo.kitap(id)?.ad ?? "").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Menu {
-                Button { kunye = true } label: { Label("Künyeyi düzenle", systemImage: "pencil") }
-                Button { foto = true } label: { Label("Fotoğraflardan ekle", systemImage: "photo.on.rectangle") }
-                Button { dosya = true } label: { Label("Dosya ya da PDF ekle", systemImage: "doc.badge.plus") }
-                Button { depo.degistir(id) { for i in $0.sayfalar.indices { $0.sayfalar[i].durum = .bekliyor } }; motor.baslat(id) } label: { Label("Tümünü yeniden oku", systemImage: "arrow.clockwise") }
-                Button(role: .destructive) { silSor = true } label: { Label("Kitabı sil", systemImage: "trash") }
-            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Kitap işlemleri") } }
+                Button { kunye = true } label: { Label(tx("Künyeyi düzenle", "Edit book details"), systemImage: "pencil") }
+                Button { foto = true } label: { Label(tx("Fotoğraflardan ekle", "Add from Photos"), systemImage: "photo.on.rectangle") }
+                Button { dosya = true } label: { Label(tx("Dosya ya da PDF ekle", "Add file or PDF"), systemImage: "doc.badge.plus") }
+                Button { depo.degistir(id) { for i in $0.sayfalar.indices { $0.sayfalar[i].durum = .bekliyor } }; motor.baslat(id) } label: { Label(tx("Tümünü yeniden oku", "Read all again"), systemImage: "arrow.clockwise") }
+                Button(role: .destructive) { silSor = true } label: { Label(tx("Kitabı sil", "Delete book"), systemImage: "trash") }
+            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(tx("Kitap işlemleri", "Book actions")) } }
             .fullScreenCover(isPresented: $tara, onDismiss: { motor.baslat(id) }) { TaramaGorunumu(kitap: id) }
             .sheet(isPresented: $kunye) { Kunye(kitap: depo.kitap(id)) }
             .sheet(isPresented: $foto) { FotoSecici { ekle($0) } }
-            .sheet(item: $paylas) { PaylasPenceresi(urls: $0.urls) }
+            .sheet(item: $paylas) { PaylasPenceresi(urls: $0.urls, ac: $0.ac) }
             .fileImporter(isPresented: $dosya, allowedContentTypes: [.image, .pdf], allowsMultipleSelection: true) { if case .success(let u) = $0 { dosyaEkle(u) } }
-            .alert("Kitap silinsin mi?", isPresented: $silSor) { Button("Sil", role: .destructive) { geri(); depo.sil(id) }; Button("Vazgeç", role: .cancel) {} } message: { Text("Sayfa fotoğrafları ve okunan metin de silinir. Geri alınamaz.") }
-            .alert("Olmadı", isPresented: Binding(get: { hata != nil }, set: { if !$0 { hata = nil } })) { Button("Tamam") {} } message: { Text(hata ?? "") }
+            .alert(tx("Kitap silinsin mi?", "Delete this book?"), isPresented: $silSor) { Button(tx("Sil", "Delete"), role: .destructive) { geri(); depo.sil(id) }; Button(tx("Vazgeç", "Cancel"), role: .cancel) {} } message: { Text(tx("Sayfa fotoğrafları ve okunan metin de silinir. Geri alınamaz.", "The page photos and text will be deleted too. This cannot be undone.")) }
+            .alert(tx("Olmadı", "Something went wrong"), isPresented: Binding(get: { hata != nil }, set: { if !$0 { hata = nil } })) { Button(tx("Tamam", "OK")) {} } message: { Text(hata ?? "") }
     }
 
     @ViewBuilder private func icerik(_ k: Kitap) -> some View {
@@ -52,12 +57,13 @@ struct KitapGorunumu: View {
             VStack(alignment: .leading, spacing: 14) {
                 let kunyeYazi = [k.yazar, k.yayinevi, k.yil].filter { !$0.isEmpty }.joined(separator: ", ")
                 if !kunyeYazi.isEmpty { Text(kunyeYazi).font(.subheadline).foregroundColor(.secondary) }
-                Button { tara = true } label: { Label("Sayfa tara", systemImage: "camera.viewfinder").font(.headline).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
+                Button { tara = true } label: { Label(tx("Sayfa tara", "Scan pages"), systemImage: "camera.viewfinder").font(.headline).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
                 if k.tamam > 0 {
+                    Button { uret(k, ac: true) { [try Cikti.dosyaYaz($0, "epub", Cikti.epub($0))] } } label: { Label(tx("Papyrio'da aç", "Open in Papyrio"), systemImage: "book.fill").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered).disabled(mesgul != nil)
                     HStack(spacing: 10) {
-                        cikti("EPUB al", "book", k) { [try Cikti.dosyaYaz($0, "epub", Cikti.epub($0))] }
-                        cikti("PDF al", "doc.richtext", k) { [try Cikti.dosyaYaz($0, "pdf", Cikti.pdf($0))] }
-                        cikti("Metin", "text.alignleft", k) { [try Cikti.dosyaYaz($0, "txt", Cikti.metin($0))] }
+                        cikti(tx("EPUB al", "Get EPUB"), "book", k) { [try Cikti.dosyaYaz($0, "epub", Cikti.epub($0))] }
+                        cikti(tx("PDF al", "Get PDF"), "doc.richtext", k) { [try Cikti.dosyaYaz($0, "pdf", Cikti.pdf($0))] }
+                        cikti(tx("Metin", "Text"), "text.alignleft", k) { [try Cikti.dosyaYaz($0, "txt", Cikti.metin($0))] }
                     }
                 }
                 if let m = mesgul { HStack(spacing: 10) { ProgressView(); Text(m).font(.subheadline) } }
@@ -65,19 +71,20 @@ struct KitapGorunumu: View {
                 if motor.calisan == id && bek > 0 {
                     VStack(alignment: .leading, spacing: 6) {
                         ProgressView(value: Double(k.sayfalar.count - bek), total: Double(max(k.sayfalar.count, 1)))
-                        HStack { Text("\(bek) sayfa okunuyor").font(.footnote).foregroundColor(.secondary); Spacer(); Button("Duraklat") { motor.durdur() }.font(.footnote) }
+                        HStack { Text(tx("\(bek) sayfa okunuyor", "Reading, \(bek) left")).font(.footnote).foregroundColor(.secondary); Spacer(); Button(tx("Duraklat", "Pause")) { motor.durdur() }.font(.footnote) }
                     }
-                } else if bek > 0 { Button { motor.baslat(id) } label: { Label("Bekleyen \(bek) sayfayı oku", systemImage: "play") } }
+                } else if bek > 0 { Button { motor.baslat(id) } label: { Label(tx("Bekleyen \(bek) sayfayı oku", "Read \(bek) waiting page(s)"), systemImage: "play") } }
                 LazyVGrid(columns: izgara, spacing: 14) { ForEach(Array(k.sayfalar.enumerated()), id: \.element.id) { i, s in kutu(k, i, s) } }
             }.padding(16)
         }
     }
 
     private func cikti(_ ad: String, _ simge: String, _ k: Kitap, _ f: @escaping (Kitap) throws -> [URL]) -> some View {
-        Button {
-            mesgul = "Hazırlanıyor"
-            DispatchQueue.global(qos: .userInitiated).async { let r = Result { try f(k) }; DispatchQueue.main.async { mesgul = nil; switch r { case .success(let u): paylas = Paylas(urls: u); case .failure(let e): hata = "Dosya oluşturulamadı: \(e.localizedDescription)" } } }
-        } label: { VStack(spacing: 4) { Image(systemName: simge); Text(ad).font(.footnote.weight(.medium)) }.frame(maxWidth: .infinity, minHeight: 44) }.buttonStyle(.bordered).disabled(mesgul != nil)
+        Button { uret(k, ac: false, f) } label: { VStack(spacing: 4) { Image(systemName: simge); Text(ad).font(.footnote.weight(.medium)) }.frame(maxWidth: .infinity, minHeight: 44) }.buttonStyle(.bordered).disabled(mesgul != nil)
+    }
+    private func uret(_ k: Kitap, ac: Bool, _ f: @escaping (Kitap) throws -> [URL]) {
+            mesgul = tx("Hazırlanıyor", "Preparing")
+            DispatchQueue.global(qos: .userInitiated).async { let r = Result { try f(k) }; DispatchQueue.main.async { mesgul = nil; switch r { case .success(let u): paylas = Paylas(urls: u, ac: ac); case .failure(let e): hata = tx("Dosya oluşturulamadı: \(e.localizedDescription)", "Could not create the file: \(e.localizedDescription)") } } }
     }
 
     private func kutu(_ k: Kitap, _ i: Int, _ s: Sayfa) -> some View {
@@ -89,33 +96,33 @@ struct KitapGorunumu: View {
             }
         }.contextMenu { islemler(k, i, s) }
     }
-    private func etiket(_ s: Sayfa) -> String { if s.tekrar != nil { return "Tekrar" }; if s.uyari != nil { return "Parmak var" }
-        switch s.durum { case .bekliyor: return "Bekliyor"; case .okunuyor: return "Okunuyor"; case .tamam: return "\(s.kelime) kelime"; case .hata: return "Hata" } }
+    private func etiket(_ s: Sayfa) -> String { if s.tekrar != nil { return tx("Tekrar", "Duplicate") }; if s.uyari != nil { return tx("Parmak var", "Finger") }
+        switch s.durum { case .bekliyor: return tx("Bekliyor", "Waiting"); case .okunuyor: return tx("Okunuyor", "Reading"); case .tamam: return tx("\(s.kelime) kelime", "\(s.kelime) words"); case .hata: return tx("Hata", "Error") } }
 
     @ViewBuilder private func islemler(_ k: Kitap, _ i: Int, _ s: Sayfa) -> some View {
-        Button { depo.degistir(id, s.id) { $0.durum = .bekliyor }; motor.baslat(id) } label: { Label("Yeniden oku", systemImage: "arrow.clockwise") }
-        Button { depo.dondur(id, s.id, 1); motor.baslat(id) } label: { Label("Sağa döndür", systemImage: "rotate.right") }
-        Button { depo.dondur(id, s.id, -1); motor.baslat(id) } label: { Label("Sola döndür", systemImage: "rotate.left") }
-        if s.yari != nil { Button { depo.birlestir(id, s.id); motor.baslat(id) } label: { Label("Çift sayfa değil, birleştir", systemImage: "rectangle") } }
-        else if s.duzeltilmis == nil { Button { depo.degistir(id, s.id) { $0.ayirma = 2; $0.durum = .bekliyor }; motor.baslat(id) } label: { Label("Çift sayfayı ayır", systemImage: "rectangle.split.2x1") } }
-        Button { depo.degistir(id, s.id) { $0.duzlestirme.toggle(); $0.durum = .bekliyor }; motor.baslat(id) } label: { Label(s.duzlestirme ? "Düzleştirmeyi kapat" : "Düzleştirmeyi aç", systemImage: "perspective") }
-        if s.tekrar != nil { Button { depo.degistir(id, s.id) { $0.tekrar = nil; $0.tekrarDegil = true } } label: { Label("Tekrar değil, dahil et", systemImage: "checkmark") } }
-        if i > 0 { Button { depo.tasi(id, s.id, -1) } label: { Label("Öne taşı", systemImage: "arrow.left") } }
-        if i < k.sayfalar.count - 1 { Button { depo.tasi(id, s.id, 1) } label: { Label("Arkaya taşı", systemImage: "arrow.right") } }
-        Button(role: .destructive) { depo.sayfaSil(id, s.id) } label: { Label("Sayfayı sil", systemImage: "trash") }
+        Button { depo.degistir(id, s.id) { $0.durum = .bekliyor }; motor.baslat(id) } label: { Label(tx("Yeniden oku", "Read again"), systemImage: "arrow.clockwise") }
+        Button { depo.dondur(id, s.id, 1); motor.baslat(id) } label: { Label(tx("Sağa döndür", "Rotate right"), systemImage: "rotate.right") }
+        Button { depo.dondur(id, s.id, -1); motor.baslat(id) } label: { Label(tx("Sola döndür", "Rotate left"), systemImage: "rotate.left") }
+        if s.yari != nil { Button { depo.birlestir(id, s.id); motor.baslat(id) } label: { Label(tx("Çift sayfa değil, birleştir", "Not a spread, join"), systemImage: "rectangle") } }
+        else if s.duzeltilmis == nil { Button { depo.degistir(id, s.id) { $0.ayirma = 2; $0.durum = .bekliyor }; motor.baslat(id) } label: { Label(tx("Çift sayfayı ayır", "Split into two pages"), systemImage: "rectangle.split.2x1") } }
+        Button { depo.degistir(id, s.id) { $0.duzlestirme.toggle(); $0.durum = .bekliyor }; motor.baslat(id) } label: { Label(s.duzlestirme ? tx("Düzleştirmeyi kapat", "Turn flattening off") : tx("Düzleştirmeyi aç", "Turn flattening on"), systemImage: "perspective") }
+        if s.tekrar != nil { Button { depo.degistir(id, s.id) { $0.tekrar = nil; $0.tekrarDegil = true } } label: { Label(tx("Tekrar değil, dahil et", "Not a duplicate, include"), systemImage: "checkmark") } }
+        if i > 0 { Button { depo.tasi(id, s.id, -1) } label: { Label(tx("Öne taşı", "Move earlier"), systemImage: "arrow.left") } }
+        if i < k.sayfalar.count - 1 { Button { depo.tasi(id, s.id, 1) } label: { Label(tx("Arkaya taşı", "Move later"), systemImage: "arrow.right") } }
+        Button(role: .destructive) { depo.sayfaSil(id, s.id) } label: { Label(tx("Sayfayı sil", "Delete page"), systemImage: "trash") }
     }
 
     private func ekle(_ v: [NSItemProvider]) {
         guard !v.isEmpty else { return }
-        mesgul = "Fotoğraflar ekleniyor"; var olmayan = 0
+        mesgul = tx("Fotoğraflar ekleniyor", "Adding photos"); var olmayan = 0
         func git(_ i: Int) {
-            guard i < v.count else { mesgul = nil; if olmayan > 0 { hata = "\(olmayan) fotoğraf eklenemedi." }; motor.baslat(id); return }
+            guard i < v.count else { mesgul = nil; if olmayan > 0 { hata = tx("\(olmayan) fotoğraf eklenemedi.", "\(olmayan) photo(s) could not be added.") }; motor.baslat(id); return }
             v[i].loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { d, _ in DispatchQueue.main.async { if d.flatMap({ depo.sayfaEkle(id, $0) }) == nil { olmayan += 1 }; git(i + 1) } }
         }
         git(0)
     }
     private func dosyaEkle(_ us: [URL]) {
-        mesgul = "Dosyalar ekleniyor"
+        mesgul = tx("Dosyalar ekleniyor", "Adding files")
         DispatchQueue.global(qos: .userInitiated).async {
             var olmayan = 0
             for u in us {
@@ -125,11 +132,11 @@ struct KitapGorunumu: View {
                         guard let s = p.page(at: i) else { return }; let r = s.bounds(for: .cropBox), o = min(200.0 / 72, 3600 / max(r.width, r.height, 1))
                         let don = s.rotation % 180 != 0; let b = don ? CGSize(width: r.height * o, height: r.width * o) : CGSize(width: r.width * o, height: r.height * o)
                         guard let d = s.thumbnail(of: b, for: .cropBox).jpegData(compressionQuality: 0.95) else { olmayan += 1; return }
-                        DispatchQueue.main.sync { mesgul = "PDF sayfası \(i + 1)/\(p.pageCount)"; if depo.sayfaEkle(id, d) == nil { olmayan += 1 } }
+                        DispatchQueue.main.sync { mesgul = tx("PDF sayfası \(i + 1)/\(p.pageCount)", "PDF page \(i + 1)/\(p.pageCount)"); if depo.sayfaEkle(id, d) == nil { olmayan += 1 } }
                     } }
                 } else if let d = try? Data(contentsOf: u) { DispatchQueue.main.sync { if depo.sayfaEkle(id, d) == nil { olmayan += 1 } } } else { olmayan += 1 }
             }
-            let n = olmayan; DispatchQueue.main.async { mesgul = nil; if n > 0 { hata = "\(n) dosya ya da sayfa eklenemedi." }; motor.baslat(id) }
+            let n = olmayan; DispatchQueue.main.async { mesgul = nil; if n > 0 { hata = tx("\(n) dosya ya da sayfa eklenemedi.", "\(n) file(s) or page(s) could not be added.") }; motor.baslat(id) }
         }
     }
 }
@@ -171,17 +178,17 @@ struct SayfaGorunumu: View {
             if let s = depo.sayfa(kitap, sayfa) {
                 ScrollView { VStack(alignment: .leading, spacing: 14) {
                     Resim(url: depo.dosya(kitap, s.gorsel ?? s.kaynak), kenar: 1600).aspectRatio(s.en > 0 ? CGFloat(s.en) / CGFloat(s.boy) : 0.7, contentMode: .fit).overlay { if goster && s.durum == .tamam { KutuKatmani(kutular: kutular) } }.cornerRadius(6)
-                    Toggle("Okunan kelimeleri göster", isOn: $goster).font(.subheadline)
+                    Toggle(tx("Okunan kelimeleri göster", "Show the words that were read"), isOn: $goster).font(.subheadline)
                     if let u = s.uyari { Label(u, systemImage: "hand.raised").font(.subheadline).foregroundColor(Renk.vurgu) }
                     if let h = s.hata { Label(h, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundColor(.red) }
-                    if s.dusuk > 0 { Text("Turuncu işaretli \(s.dusuk) kelime emin olunmadan okundu; metinde kontrol edin.").font(.footnote).foregroundColor(.secondary) }
-                    TextEditor(text: $metin).focused($yaziyor).font(.system(.body, design: .serif)).frame(minHeight: 340).padding(8).background(Renk.kart).cornerRadius(8).accessibilityLabel("Sayfa metni")
-                    HStack { Button("Düzeltmeyi kaydet") { depo.degistir(kitap, sayfa) { $0.duzeltilmis = metin == $0.metin ? nil : metin }; motor.tekrarBak(kitap, sayfa); yaziyor = false }.buttonStyle(.borderedProminent).disabled(metin == s.gecerliMetin)
-                        if s.duzeltilmis != nil { Button("Geri al") { depo.degistir(kitap, sayfa) { $0.duzeltilmis = nil }; metin = s.metin }.buttonStyle(.bordered) } }
+                    if s.dusuk > 0 { Text(tx("Turuncu işaretli \(s.dusuk) kelime emin olunmadan okundu; metinde kontrol edin.", "\(s.dusuk) word(s) marked orange are uncertain; check them in the text.")).font(.footnote).foregroundColor(.secondary) }
+                    TextEditor(text: $metin).focused($yaziyor).font(.system(.body, design: .serif)).frame(minHeight: 340).padding(8).background(Renk.kart).cornerRadius(8).accessibilityLabel(tx("Sayfa metni", "Page text"))
+                    HStack { Button(tx("Düzeltmeyi kaydet", "Save correction")) { depo.degistir(kitap, sayfa) { $0.duzeltilmis = metin == $0.metin ? nil : metin }; motor.tekrarBak(kitap, sayfa); yaziyor = false }.buttonStyle(.borderedProminent).disabled(metin == s.gecerliMetin)
+                        if s.duzeltilmis != nil { Button(tx("Geri al", "Undo")) { depo.degistir(kitap, sayfa) { $0.duzeltilmis = nil }; metin = s.metin }.buttonStyle(.bordered) } }
                 }.padding(16) }
                 .onAppear { yukle(s) }.onChange(of: s.metin) { _ in yukle(depo.sayfa(kitap, sayfa) ?? s) }
             }
-        }.navigationTitle("Sayfa \((depo.kitap(kitap)?.sayfalar.firstIndex { $0.id == sayfa } ?? 0) + 1)").navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle(tx("Sayfa \((depo.kitap(kitap)?.sayfalar.firstIndex { $0.id == sayfa } ?? 0) + 1)", "Page \((depo.kitap(kitap)?.sayfalar.firstIndex { $0.id == sayfa } ?? 0) + 1)")).navigationBarTitleDisplayMode(.inline)
     }
     private func yukle(_ s: Sayfa) { metin = s.gecerliMetin; kutular = (try? String(contentsOf: depo.kelimeDosyasi(kitap, sayfa), encoding: .utf8)).flatMap { IosCore.shared.decode(s: $0) }.map { Motor.kutular($0.words) } ?? [] }
 }

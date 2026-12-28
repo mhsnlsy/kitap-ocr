@@ -5,13 +5,13 @@ enum Cikti {
     static func sayfalar(_ b: Kitap) -> [Sayfa] { let t = b.sayfalar.filter { $0.tekrar == nil && $0.durum == .tamam }; return t }
     static func dosyaAdi(_ b: Kitap) -> String {
         let a = String(b.ad.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || " ._-".unicodeScalars.contains($0) }.map(Character.init)).trimmingCharacters(in: .whitespaces)
-        return a.isEmpty ? "kitap" : a
+        return a.isEmpty ? tx("kitap", "book") : a
     }
     private static func json(_ b: Kitap, _ s: Sayfa) -> String? { try? String(contentsOf: Depo.ortak.kelimeDosyasi(b.id, s.id), encoding: .utf8) }
 
     static func epub(_ b: Kitap) throws -> Data {
-        let k = sayfalar(b).map { IosCore.shared.source(json: json(b, $0), text: $0.gecerliMetin, corrected: $0.duzeltilmis != nil, w: Int32($0.en), h: Int32($0.boy)) }
-        return try IosCore.shared.epub(title: b.ad, author: b.yazar, publisher: b.yayinevi, year: b.yil, isbn: b.isbn, pages: k)
+        let k = sayfalar(b).map { IosCore.shared.source(lang: b.kitapDili, json: json(b, $0), text: $0.gecerliMetin, corrected: $0.duzeltilmis != nil, w: Int32($0.en), h: Int32($0.boy)) }
+        return try IosCore.shared.epub(lang: b.kitapDili, title: b.ad, author: b.yazar, publisher: b.yayinevi, year: b.yil, isbn: b.isbn, pages: k)
     }
     /// Sayfa düzeninde, fotoğrafsız, seçilebilir metin.
     static func pdf(_ b: Kitap) -> Data {
@@ -37,7 +37,7 @@ enum Cikti {
             }
         }
     }
-    static func metin(_ b: Kitap) -> Data { let s = sayfalar(b); return Data(IosCore.shared.plainText(texts: s.map { $0.gecerliMetin }, automatic: s.map { KotlinBoolean(value: $0.duzeltilmis == nil) }).utf8) }
+    static func metin(_ b: Kitap) -> Data { let s = sayfalar(b); return Data(IosCore.shared.plainText(lang: b.kitapDili, texts: s.map { $0.gecerliMetin }, automatic: s.map { KotlinBoolean(value: $0.duzeltilmis == nil) }).utf8) }
 
     static func dosyaYaz(_ b: Kitap, _ uz: String, _ d: Data) throws -> URL {
         let k = FileManager.default.temporaryDirectory.appendingPathComponent("cikti", isDirectory: true); try? FileManager.default.removeItem(at: k)

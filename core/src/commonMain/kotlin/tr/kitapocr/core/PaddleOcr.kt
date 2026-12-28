@@ -94,7 +94,7 @@ class PaddleOcr(
             }
         }
         val ms = (nanoTime() - t0) / 1_000_000
-        return OcrPageResult("PaddleOCR (PP-OCRv6)", "tur", img.width, img.height, words, ms)
+        return OcrPageResult("PaddleOCR (PP-OCRv6)", BookLang.tesseract(BookLang.current), img.width, img.height, words, ms)
     }
 
     /** Yön denetimi için yalnızca en geniş [max] satırı okur. */

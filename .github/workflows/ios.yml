@@ -28,16 +28,22 @@ jobs:
           set -o pipefail
           TEST_RUNNER_CIKTI=$PWD/cikti xcodebuild test -project ios/KitapOCR.xcodeproj -scheme KitapOCR -destination "id=$D" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO 2>&1 | tee xc.log | grep -E "error:|warning: .*Uygulama|SONUC|SURE|METIN|Test Case|TEST |ORT|ld: |Undefined|XCTAssert" | grep -v "^ld: warning" | sort -u | head -80 || { tail -60 xc.log | cut -c1-600; exit 1; }
       - name: Ekran
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: |
           B=app.papyrio.scan; APP=$(find dd/Build/Products -name "KitapOCR.app" | head -1); xcrun simctl install $D "$APP"; mkdir -p o; cp ios/Testler/ornek/{sayfa01,sayfa02,cift1,kivrik1}.jpg o/
           export SIMCTL_CHILD_ORNEK_KLASOR=$PWD/o SIMCTL_CHILD_ORNEK_FOTO=$PWD/o/cift1.jpg
           cek() { xcrun simctl io $D screenshot --type=png cikti/$1.png; }
-          xcrun simctl launch $D $B; sleep 5; cek 1-bos; xcrun simctl terminate $D $B
-          xcrun simctl launch $D $B -ornek -ekran kitap; sleep 55; cek 2-kitap; xcrun simctl terminate $D $B
-          xcrun simctl launch $D $B; sleep 5; cek 3-kitaplik; xcrun simctl terminate $D $B
-          for e in sayfa ayar kunye; do xcrun simctl launch $D $B -ekran $e; sleep 5; cek 4-$e; xcrun simctl terminate $D $B; done
-          xcrun simctl launch $D $B -ekran tara; sleep 9; cek 5-tara-okuyor; sleep 25; cek 6-tara-sonuc
+          TR="-AppleLanguages (tr) -AppleLocale tr_TR"; xcrun simctl launch $D $B $TR; sleep 5; cek 1-bos; xcrun simctl terminate $D $B
+          xcrun simctl launch $D $B -ornek -ekran kitap $TR; sleep 55; cek 2-kitap; xcrun simctl terminate $D $B
+          xcrun simctl launch $D $B $TR; sleep 5; cek 3-kitaplik; xcrun simctl terminate $D $B
+          for e in sayfa ayar kunye; do xcrun simctl launch $D $B -ekran $e $TR; sleep 5; cek 4-$e; xcrun simctl terminate $D $B; done
+          xcrun simctl launch $D $B -ekran tara $TR; sleep 9; cek 5-tara-okuyor; sleep 25; cek 6-tara-sonuc; xcrun simctl terminate $D $B
+          # İngilizce telefon
+          xcrun simctl uninstall $D $B; xcrun simctl install $D "$APP"; mkdir -p oen; cp ios/Testler/ornek/en*.jpg oen/; export SIMCTL_CHILD_ORNEK_KLASOR=$PWD/oen SIMCTL_CHILD_ORNEK_FOTO=$PWD/oen/en1.jpg; EN="-AppleLanguages (en) -AppleLocale en_GB"
+          xcrun simctl launch $D $B $EN; sleep 5; cek 7-en-bos; xcrun simctl terminate $D $B
+          xcrun simctl launch $D $B -ornek -ekran kitap $EN; sleep 30; cek 7-en-kitap; xcrun simctl terminate $D $B
+          for e in ayar kunye sayfa; do xcrun simctl launch $D $B -ekran $e $EN; sleep 5; cek 7-en-$e; xcrun simctl terminate $D $B; done
+          xcrun simctl launch $D $B -ekran tara $EN; sleep 25; cek 7-en-tara
       - name: Kayda yaz
         run: |
           cd cikti; for f in *.png; do sips -Z 900 -s format jpeg -s formatOptions 45 $f --out ${f%.png}.jpg >/dev/null; done; rm -f *.png; zip -q9 ../c.zip *; cd ..; ls -la c.zip; echo "@@BAS"; base64 -b 180 -i c.zip; echo "@@SON"

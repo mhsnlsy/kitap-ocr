@@ -9,9 +9,26 @@ import kotlin.test.assertTrue
 
 /** Gerçek OCR (Paddle + Tesseract) -> karma -> derleme -> EPUB. KITAPOCR_BOOK (scripts/gen_book.py çıktısı + *.tsv) ve KITAPOCR_MODELS ile çalışır. */
 class BookOcrTest {
-    @Test fun fullBook() {
-        val dir = System.getenv("KITAPOCR_BOOK").orEmpty(); val models = System.getenv("KITAPOCR_MODELS").orEmpty()
-        if (dir.isEmpty() || models.isEmpty()) { println("[atlandı]"); return }
+    @Test fun fullBook() = book("KITAPOCR_BOOK", BookMeta("İşgal Yıllarında İstanbul", "Emine Karahan", "Boğaziçi Kitapları", "2019"))
+
+    /** scripts/gen_book_en.py çıktısı (KITAPOCR_BOOK_EN): İngilizce bölüm adları, tireler, dipnotlar ve sözcük hatası. */
+    @Test fun englishBook() = book("KITAPOCR_BOOK_EN", BookMeta("The Harbour Under Watch", "Margaret Holloway", "Lantern Hill Press", "2014", "en")) { b, mode, dir ->
+        val got = (b.sections.filter { it.kind == SectionKind.BODY }.flatMap { it.blocks }.filterIsInstance<Block.Para>().map { it.text } + b.notes.map { it.text }).joinToString(" ").filterNot { Footnotes.isMark(it) }
+        val gt = File(dir, "dogru.txt").readText().replace(Regex("\\^[0-9]"), "").replace("were under-\n", "were under")
+            .replace("a considerable part of these registers\n", "a considerable part of these registers ")
+        fun bag(x: String) = x.lowercase().split(Regex("[^\\p{L}\\p{N}'-]+")).filter { it.isNotEmpty() }.groupingBy { it }.eachCount()
+        val a = bag(gt); val g = bag(got); val miss = a.flatMap { (w, n) -> List(maxOf(0, n - (g[w] ?: 0))) { w } }; val extra = g.flatMap { (w, n) -> List(maxOf(0, n - (a[w] ?: 0))) { w } }
+        println("OLCUM en $mode: ${a.values.sum()} sözcük, eksik ${miss.size} $miss, fazla ${extra.size} $extra")
+        if (mode == "karma") {
+            assertEquals(listOf("preface", "chapter", "chapter", "chapter", "bibliography"), b.sections.filter { it.kind == SectionKind.BODY }.map { it.epubType })
+            assertEquals(listOf(SectionKind.TITLE, SectionKind.COLOPHON, SectionKind.TOC), b.sections.take(3).map { it.kind }); assertEquals("Contents", b.sections[2].title)
+            assertEquals(5, b.notes.size); assertTrue(b.notes.all { it.linked }); assertEquals(emptyList(), miss)
+        }
+    }
+
+    private fun book(env: String, meta: BookMeta, check: (CompiledBook, String, String) -> Unit = { _, _, _ -> }) = BookLang.with(meta.language) {
+        val dir = System.getenv(env).orEmpty(); val models = System.getenv("KITAPOCR_MODELS").orEmpty()
+        if (dir.isEmpty() || models.isEmpty()) { println("[atlandı]"); return@with }
         PaddleOcr("$models/PP-OCRv6_det_small.onnx", "$models/PP-OCRv6_rec_small.onnx", threads = 2).use { ocr ->
             for (mode in listOf("karma", "paddle", "tess")) {
                 val pages = File(dir).listFiles { f -> f.name.endsWith(".jpg") }!!.sortedBy { it.name }.map { f ->
@@ -22,12 +39,13 @@ class BookOcrTest {
                     val ws = PageNumbers.strip(Consensus.repairAll(raw.words))
                     SourcePage(ws, Dehyphenate.apply(ws.toPlainText()), w, h)
                 }
-                val b = BookCompiler.compile(BookMeta("İşgal Yıllarında İstanbul", "Emine Karahan", "Boğaziçi Kitapları", "2019"), pages)
+                val b = BookCompiler.compile(meta, pages)
                 println("##### $mode"); for (s in b.sections) { println("== ${s.kind} | ${s.title} | ${s.epubType}")
                     for (x in s.blocks) println(when (x) { is Block.Heading -> "  H${x.level} ${x.text} @${x.page}"; is Block.Para -> "  P " + x.pieces.joinToString("") { (if (it.page > 0) "[${it.page}]" else "|") + it.text }
                         is Block.Lines -> "  L " + x.lines.joinToString(" / "); is Block.TocEntry -> "  T${x.level} ${x.title} … ${x.printed} -> ${x.target}" }.map { c -> if (Footnotes.isMark(c)) "{${b.notes.first { it.id == Footnotes.idOf(c) }.label}}" else c.toString() }.joinToString("")) }
                 b.notes.forEach { println("  N ${it.label} (s${it.page}${if (it.linked) "" else ", yeri belirsiz"}) ${it.text}") }
-                val out = ByteArrayOutputStream(); EpubWriter.writeText(out, b); File(dir, "kitap-$mode.epub").writeBytes(out.toByteArray())
+                val out = ByteArrayOutputStream(); EpubWriter.writeText(out, b); File(dir, "kitap-$mode.epub").writeBytes(out.toByteArray()); check(b, mode, dir)
+                assertEquals(BookLang.of(meta.language), BookLang.detect(pages.joinToString(" ") { it.text }))
             }
         }
     }
@@ -101,6 +119,11 @@ class FootnoteTest {
     @Test fun repeatedNumbersAreRenumberedPerChapter() {
         fun p(t: String) = pg(body("$t anlatılan olaylar burada sona erdi.¹ Sonra yeni dönem", .2f), body("başladı ve herkes buna kısa sürede alıştı gitti.", .23f), small("1 $t için ayrıntılı kaynakçaya bakınız.", .85f))
         assertEquals(listOf("1", "2"), BookCompiler.compile(meta, listOf(p("Birincide"), p("İkincide"))).notes.map { it.label })
+    }
+    @Test fun unreadableLabelRestartsAtOne() {
+        val b = BookCompiler.compile(meta, listOf(pg(*p1, small("1 Kordon çevresindeki olaylar için gazetelere bakınız.", .8f), small("2 Konsolosluk raporlarındaki ölçü birimleri uyuşmaz.", .82f)),
+            pg(body("Yeni bölümde liman yeniden açıldı ve kayıt tutuldu.1 Yollar", .2f), body("yalnızca geceleri kullanılırdı ve kimse bunu bilmezdi.", .23f), small("! Akşin, İstanbul Hükümetleri, s. 110.", .85f))))
+        assertEquals(3, b.notes.size); assertTrue(b.notes.last().linked, b.notes.last().text)
     }
     @Test fun lostReferenceIsStillReachable() {
         val b = BookCompiler.compile(meta, listOf(pg(body("Numarası okunamayan bir cümle burada yer alıyor ve", .2f), body("ikinci satırda metin bütünüyle sona eriyor artık.", .23f), small("1 Bu notun yeri okunamadı ama kaybolmamalı.", .85f))))

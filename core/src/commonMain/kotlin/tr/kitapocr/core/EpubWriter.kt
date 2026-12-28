@@ -3,6 +3,7 @@ package tr.kitapocr.core
 
 /** EPUB 3 Fixed Layout (sayfa görüntüsü + görünmez, aranabilir/seçilebilir OCR metin katmanı). */
 object EpubWriter {
+    private val UNTITLED get() = BookLang.t("Adsız kitap", "Untitled book")
     private val CSS = """
 html, body { margin: 0; padding: 0; background: #ffffff; }
 .page { position: relative; overflow: hidden; margin: 0; padding: 0; }
@@ -76,15 +77,15 @@ html, body { margin: 0; padding: 0; background: #ffffff; }
         sb.append("""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${xmlEscape(meta.language)}" xml:lang="${xmlEscape(meta.language)}">
-<head><meta charset="utf-8"/><title>${xmlEscape(meta.title.ifBlank { "Adsız kitap" })}</title></head>
+<head><meta charset="utf-8"/><title>${xmlEscape(meta.title.ifBlank { UNTITLED })}</title></head>
 <body>
-<nav epub:type="toc" id="toc"><h1>İçindekiler</h1><ol>
+<nav epub:type="toc" id="toc"><h1>${SectionKind.TOC.label}</h1><ol>
 <li><a href="page0001.xhtml">${xmlEscape(meta.title)}</a></li>
 </ol></nav>
 <nav epub:type="page-list" hidden="hidden"><ol>
 """)
         for (p in pages) sb.append("<li><a href=\"page%04d.xhtml\">%d</a></li>\n".fmt(p.index + 1, p.index + 1))
-        sb.append("</ol></nav>\n<nav epub:type=\"landmarks\" hidden=\"hidden\"><ol><li><a epub:type=\"bodymatter\" href=\"page0001.xhtml\">Başlangıç</a></li></ol></nav>\n</body>\n</html>\n")
+        sb.append("</ol></nav>\n<nav epub:type=\"landmarks\" hidden=\"hidden\"><ol><li><a epub:type=\"bodymatter\" href=\"page0001.xhtml\">${BookLang.t("Başlangıç", "Start")}</a></li></ol></nav>\n</body>\n</html>\n")
         return sb.toString()
     }
 
@@ -95,7 +96,7 @@ html, body { margin: 0; padding: 0; background: #ffffff; }
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid" xml:lang="${xmlEscape(meta.language)}" prefix="rendition: http://www.idpf.org/vocab/rendition/#">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
 <dc:identifier id="bookid">${xmlEscape(meta.identifier)}</dc:identifier>
-<dc:title>${xmlEscape(meta.title.ifBlank { "Adsız kitap" })}</dc:title>
+<dc:title>${xmlEscape(meta.title.ifBlank { UNTITLED })}</dc:title>
 <dc:language>${xmlEscape(meta.language)}</dc:language>
 """)
         if (meta.author.isNotBlank()) sb.append("<dc:creator>${xmlEscape(meta.author)}</dc:creator>\n")
@@ -144,8 +145,10 @@ sup { font-size: 0.7em; line-height: 0; }
 """.trimStart()
 
     /** Yalnızca metinden oluşan, yeniden akışlı EPUB 3; bölümleri [BookCompiler] belirler. */
-    fun writeText(out: OutStream, book: CompiledBook, pagesPerFile: Int = 30) {
-        val meta = book.meta; val lang = xmlEscape(meta.language); val bookTitle = xmlEscape(meta.title.ifBlank { "Adsız kitap" })
+    fun writeText(out: OutStream, book: CompiledBook, pagesPerFile: Int = 30) = BookLang.with(book.meta.language) { textBook(out, book, pagesPerFile) }
+
+    private fun textBook(out: OutStream, book: CompiledBook, pagesPerFile: Int) {
+        val meta = book.meta; val lang = xmlEscape(meta.language); val bookTitle = xmlEscape(meta.title.ifBlank { UNTITLED })
         // 1) Bölümleri dosyalara ayır (çok uzun bölüm yalnızca paragraf arasında bölünür)
         class Part(val section: Section, val blocks: List<Block>, val first: Boolean)
         fun pageOf(b: Block) = when (b) { is Block.Heading -> b.page; is Block.Lines -> b.page; is Block.Para -> b.pieces[0].page; else -> 0 }
@@ -223,7 +226,7 @@ $body</body></html>
             if (part.first) nav.append("<li><a href=\"${name(i)}\">").append(xmlEscape(s.title)).append("</a>").append(if (subs.isEmpty()) "" else "<ol>\n$subs</ol>").append("</li>\n")
         }
         val pageList = pageFile.filterKeys { it in written }.entries.joinToString("") { (p, f) -> "<li><a href=\"$f#p$p\">$p</a></li>\n" }
-        zip.putDeflated("OEBPS/nav.xhtml", doc(meta.title.ifBlank { "Adsız kitap" }, "<nav epub:type=\"toc\"><h1>İçindekiler</h1><ol>\n$nav</ol></nav>\n" +
+        zip.putDeflated("OEBPS/nav.xhtml", doc(meta.title.ifBlank { UNTITLED }, "<nav epub:type=\"toc\"><h1>${SectionKind.TOC.label}</h1><ol>\n$nav</ol></nav>\n" +
             (if (pageList.isEmpty()) "" else "<nav epub:type=\"page-list\" hidden=\"hidden\"><ol>\n$pageList</ol></nav>\n")))
         val modified = utcNow()
         val opf = StringBuilder("""<?xml version="1.0" encoding="UTF-8"?>

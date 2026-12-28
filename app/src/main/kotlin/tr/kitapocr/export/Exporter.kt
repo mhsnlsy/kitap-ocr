@@ -1,5 +1,6 @@
 package tr.kitapocr.export
 
+import tr.kitapocr.tx
 import android.content.Context
 import android.graphics.Bitmap
 import kotlinx.serialization.json.Json
@@ -30,16 +31,17 @@ import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-enum class ExportKind(val label: String, val ext: String, val mime: String) {
-    EPUB_TEXT("Yalnız EPUB (metin)", "epub", "application/epub+zip"),
-    PDF_LAYOUT("Yalnız PDF (sayfa düzeninde metin)", "pdf", "application/pdf"),
-    PDF_SEARCHABLE("PDF — fotoğraf + görünmez metin (arşiv)", "pdf", "application/pdf"),
-    PDF_IMAGES("PDF — yalnız fotoğraflar", "pdf", "application/pdf"),
-    EPUB_FXL("EPUB — fotoğraf + metin katmanı (arşiv)", "epub", "application/epub+zip"),
-    TXT("Düz metin (TXT)", "txt", "text/plain"),
-    HTML("HTML", "html", "text/html"),
-    JSON("OCR verisi (JSON)", "json", "application/json"),
-    ZIP("Sayfa görüntüleri (ZIP)", "zip", "application/zip"),
+enum class ExportKind(private val tr: String, private val en: String, val ext: String, val mime: String) {
+    EPUB_TEXT("Yalnız EPUB (metin)", "EPUB only (text)", "epub", "application/epub+zip"),
+    PDF_LAYOUT("Yalnız PDF (sayfa düzeninde metin)", "PDF only (text in page layout)", "pdf", "application/pdf"),
+    PDF_SEARCHABLE("PDF — fotoğraf + görünmez metin (arşiv)", "PDF — photo + invisible text (archive)", "pdf", "application/pdf"),
+    PDF_IMAGES("PDF — yalnız fotoğraflar", "PDF — photos only", "pdf", "application/pdf"),
+    EPUB_FXL("EPUB — fotoğraf + metin katmanı (arşiv)", "EPUB — photo + text layer (archive)", "epub", "application/epub+zip"),
+    TXT("Düz metin (TXT)", "Plain text (TXT)", "txt", "text/plain"),
+    HTML("HTML", "HTML", "html", "text/html"),
+    JSON("OCR verisi (JSON)", "OCR data (JSON)", "json", "application/json"),
+    ZIP("Sayfa görüntüleri (ZIP)", "Page images (ZIP)", "zip", "application/zip");
+    val label: String get() = tx(tr, en)
 }
 
 class Exporter(private val ctx: Context, private val repo: Repository) {
@@ -72,11 +74,11 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
     }
 
     /** Sayfaları dışa aktarım biçimine çevirir; sayfa sonundaki tireli sözcükler sonraki sayfayla birleştirilir. */
-    private fun ex(pages: List<PageEntity>, jpegOnly: Boolean): List<ExportPage> {
+    private fun ex(pages: List<PageEntity>, jpegOnly: Boolean, lang: String): List<ExportPage> = tr.kitapocr.core.BookLang.with(lang) {
         val base = pages.mapIndexed { i, p -> exportPage(i, p, jpegOnly) }
         val body = tr.kitapocr.core.RunningHeaders.strip(base.map { it.text }, pages.map { it.correctedText == null })
         val texts = tr.kitapocr.core.Dehyphenate.joinAcrossPages(body)
-        return base.mapIndexed { i, e -> ExportPage(e.index, e.widthPx, e.heightPx, e.imageExt, e.words, texts[i], e.image) }
+        base.mapIndexed { i, e -> ExportPage(e.index, e.widthPx, e.heightPx, e.imageExt, e.words, texts[i], e.image) }
     }
 
     /** Fotoğraf içermeyen PDF: her sayfa beyaz zemin üzerinde, OCR kelimeleri özgün konumlarında gerçek (seçilebilir) metin. */
@@ -106,10 +108,10 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
     }
 
     /** Kitabın yapısı (iç kapak, künye, içindekiler, önsöz, bölümler) OCR sonucundan bir kez derlenir. */
-    private fun compile(meta: BookMeta, pages: List<PageEntity>): CompiledBook = BookCompiler.compile(meta, pages.map { p ->
+    private fun compile(meta: BookMeta, pages: List<PageEntity>): CompiledBook = tr.kitapocr.core.BookLang.with(meta.language) { BookCompiler.compile(meta, pages.map { p ->
         val base = p.ocrJson?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<OcrPageResult>(it) }.getOrNull() }?.words.orEmpty()
         SourcePage(base, tr.kitapocr.core.Dehyphenate.apply(p.effectiveText), p.width, p.height, edited = p.correctedText != null || base.isEmpty())
-    })
+    }) }
 
     /** Aynı OCR'dan EPUB ve PDF birlikte: ikisi de aynı sayfa seçimini, düzeltmeleri ve sırayı kullanır. Yeniden OCR yapılmaz. */
     suspend fun writeBoth(book: BookEntity, epub: OutputStream, pdf: OutputStream, onProgress: (Float) -> Unit = {}) {
@@ -117,27 +119,35 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
         write(book, ExportKind.PDF_LAYOUT, pdf) { onProgress(.3f + it * .7f) }
     }
 
+    /** Başka uygulamaya vermek için EPUB'u paylaşılabilir önbelleğe yazar. */
+    suspend fun shareableEpub(book: BookEntity, name: String): File {
+        val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }; dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000 }?.forEach { it.delete() }
+        val f = File(dir, "$name.epub"); val tmp = File(dir, "$name.tmp")
+        try { tmp.outputStream().buffered().use { write(book, ExportKind.EPUB_TEXT, it) }; f.delete(); check(tmp.renameTo(f)) } finally { tmp.delete() }
+        return f
+    }
+
     suspend fun write(book: BookEntity, kind: ExportKind, out: OutputStream, onProgress: (Float) -> Unit = {}) {
         val all = repo.pageList(book.id)
         val pages = all.filter { it.dupOf == null }.ifEmpty { all }
-        require(pages.isNotEmpty()) { "Kitapta sayfa yok" }
+        require(pages.isNotEmpty()) { tx("Kitapta sayfa yok", "The book has no pages") }
         val needsText = kind !in setOf(ExportKind.PDF_IMAGES, ExportKind.ZIP, ExportKind.PDF_SEARCHABLE, ExportKind.EPUB_FXL)
-        require(!needsText || pages.any { it.effectiveText.isNotBlank() }) { "Henüz okunmuş metin yok; önce OCR'ı çalıştırın" }
+        require(!needsText || pages.any { it.effectiveText.isNotBlank() }) { tx("Henüz okunmuş metin yok; önce OCR'ı çalıştırın", "No text has been read yet; read the pages first") }
         val meta = BookMeta(book.title, book.author, book.publisher, book.year, book.language,
             identifier = tr.kitapocr.core.Isbn.normalize(book.isbn)?.let { "urn:isbn:$it" } ?: ("urn:uuid:" + java.util.UUID.randomUUID()))
         val coverPage = pages.firstOrNull { it.id == book.coverPageId } ?: pages.first()
         when (kind) {
             ExportKind.EPUB_FXL -> {
-                val exs = ex(pages, false)
+                val exs = ex(pages, false, book.language)
                 val (cb, ce) = imageBytes(coverPage, false)
                 EpubWriter.write(out, meta, exs, cb, ce)
             }
             ExportKind.EPUB_TEXT -> EpubWriter.writeText(out, compile(meta, pages))
-            ExportKind.PDF_LAYOUT -> layoutPdf(out, meta, ex(pages, false), onProgress)
-            ExportKind.PDF_SEARCHABLE -> PdfWriter.write(out, meta, ex(pages, true), withText = true)
-            ExportKind.PDF_IMAGES -> PdfWriter.write(out, meta, ex(pages, true), withText = false)
-            ExportKind.TXT -> out.write(TextExporters.txt(ex(pages, false)).toByteArray())
-            ExportKind.HTML -> out.write(TextExporters.html(meta, ex(pages, false)).toByteArray())
+            ExportKind.PDF_LAYOUT -> layoutPdf(out, meta, ex(pages, false, book.language), onProgress)
+            ExportKind.PDF_SEARCHABLE -> PdfWriter.write(out, meta, ex(pages, true, book.language), withText = true)
+            ExportKind.PDF_IMAGES -> PdfWriter.write(out, meta, ex(pages, true, book.language), withText = false)
+            ExportKind.TXT -> out.write(TextExporters.txt(ex(pages, false, book.language)).toByteArray())
+            ExportKind.HTML -> out.write(TextExporters.html(meta, ex(pages, false, book.language)).toByteArray())
             ExportKind.JSON -> {
                 val js = Json { ignoreUnknownKeys = true }
                 val jp = pages.mapIndexed { i, p ->
@@ -150,7 +160,7 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
             ExportKind.ZIP -> {
                 val z = ZipOutputStream(out)
                 pages.forEachIndexed { i, p ->
-                    z.putNextEntry(ZipEntry("sayfa_%04d.%s".format(i + 1, ext(p.imagePath))))
+                    z.putNextEntry(ZipEntry(tx("sayfa_%04d.%s", "page_%04d.%s").format(i + 1, ext(p.imagePath))))
                     z.write(File(p.imagePath).readBytes()); z.closeEntry(); onProgress((i + 1f) / pages.size)
                 }
                 z.finish()

@@ -1,21 +1,24 @@
 package tr.kitapocr.core
 
 /**
- * Türkçe sözcük sözlüğü (Tesseract "tur" LSTM sözcük listesinden, ~430 bin çekimli biçim; Apache-2.0).
- * Bellekte yalnızca 64 bit özetleri tutulur (~3,5 MB).
+ * Sözcük listeleri: Türkçe (Tesseract "tur" LSTM listesi, ~430 bin çekimli biçim) ve İngilizce (SCOWL + Tesseract "eng" listesi, ~380 bin).
+ * Bellekte yalnızca kullanılan dilin 64 bit özetleri tutulur (~3,5 MB).
  */
 object Lexicon {
-    private val hashes: LongArray? by lazy {
-        runCatching {
+    private fun load(lang: String): LongArray? = runCatching {
+        BookLang.with(lang) {
             val out = LongArray(500_000); var n = 0
-            if (!forEachLexiconWord { w -> if (w.isNotEmpty() && n < out.size) out[n++] = h(lower(w)) }) return@runCatching null
-            out.copyOf(n).also { it.sort() }
-        }.getOrNull()
-    }
+            if (!forEachLexiconWord(lang) { w -> if (w.isNotEmpty() && n < out.size) out[n++] = h(lower(w)) }) null
+            else out.copyOf(n).also { it.sort() }
+        }
+    }.getOrNull()
+    private val tr: LongArray? by lazy { load(BookLang.TR) }
+    private val en: LongArray? by lazy { load(BookLang.EN) }
+    private val hashes: LongArray? get() = if (BookLang.en) en else tr
 
     val available: Boolean get() = hashes != null
 
-    fun lower(s: String): String = s.replace('I', 'ı').replace('İ', 'i').lowercase()
+    fun lower(s: String): String = if (BookLang.en) s.replace("İ", "i").lowercase() else s.replace('I', 'ı').replace('İ', 'i').lowercase()
 
     private fun h(s: String): Long { var x = -3750763034362895579L; for (c in s) { x = x xor c.code.toLong(); x *= 1099511628211L }; return x }
 
@@ -56,7 +59,8 @@ object Consensus {
      * Sözlükte olmayan bir sözcüğün tek (yoksa iki) karışan harf değişimiyle sözlüğe giren TEK biçimini döndürür; yoksa null. */
     fun repairCore(core: String): String? {
         if (!Lexicon.available || !checkable(core) || isAcronym(core) || Lexicon.contains(core)) return null
-        val idx = core.indices.filter { swap.containsKey(core[it]) }
+        // İngilizcede yalnızca yanlışlıkla konmuş Türkçe harf geri alınır (wıth → with), işaret eklenmez
+        val idx = core.indices.filter { swap.containsKey(core[it]) && (!BookLang.en || core[it] in "ıİüÜğĞçÇöÖşŞ") }
         if (idx.isEmpty() || idx.size > 14) return null
         fun with(vararg at: Int): String { val c = core.toCharArray(); for (k in at) c[k] = swap[c[k]]!!; return c.concatToString() }
         val one = idx.map { with(it) }.filter { Lexicon.contains(it) }.distinct()
@@ -126,12 +130,24 @@ object Consensus {
     private fun mergeP(w: Split, other: Split, otherTrust: Boolean): String =
         punct(w.lead, other.lead, otherTrust) + w.core + punct(w.trail, other.trail, otherTrust)
 
+    /** Tesseract aradaki boşluğu görmemiş ("Customsand"): Paddle aynı harfleri ayrı ve sözlükte olan sözcükler hâlinde okuduysa onların sırası. */
+    private fun gluedParts(w: WordBox, cx: Float, cy: Float, other: List<WordBox>, used: BooleanArray): List<Int>? {
+        fun key(t: String) = BookCompiler.fold(t).replace(" ", "")
+        val k = key(w.text); if (k.length < 5 || Lexicon.contains(split(w.text).core)) return null
+        val ix = other.indices.filter { i -> val o = other[i]; val ox = o.x + o.w / 2; !used[i] && ox > w.x && ox < w.x + w.w && kotlin.math.abs(o.y + o.h / 2 - cy) <= w.h * 0.6f && o.text.any { it.isLetter() } }.sortedBy { other[it].x }
+        if (ix.size < 2 || !ix.all { Lexicon.contains(split(other[it].text).core) }) return null
+        val j = ix.joinToString("") { key(other[it].text) }
+        return ix.takeIf { j == k || k.length >= 8 && kotlin.math.abs(j.length - k.length) <= 1 && TextMetrics.levenshtein(j.toList(), k.toList()) <= 1 }
+    }
+
     /** Tesseract tabanlı kelime listesindeki her kelimeyi, kutusuyla örtüşen Paddle kelimesiyle birebir eşleştirip karşılaştırır. */
     fun reconcile(base: List<WordBox>, other: List<WordBox>): List<WordBox> {
         val used = BooleanArray(other.size)
         val out = ArrayList<WordBox>(base.size)
         for (w in base) {
             val cx = w.x + w.w / 2; val cy = w.y + w.h / 2
+            val parts = gluedParts(w, cx, cy, other, used)
+            if (parts != null) { for (i in parts) { used[i] = true; val o = other[i]; out += o.copy(line = w.line, block = w.block) }; continue }
             var best = -1; var bestOv = 0f
             for ((i, o) in other.withIndex()) {
                 if (used[i]) continue

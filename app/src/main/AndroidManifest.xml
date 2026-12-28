@@ -8,10 +8,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <queries><package android:name="app.papyrio.reader" /></queries>
     <application
         android:name=".KitapOcrApp"
         android:label="Papyrio Scan"
         android:icon="@mipmap/ic_launcher"
+        android:localeConfig="@xml/diller"
         android:allowBackup="false"
         android:largeHeap="true"
         android:theme="@style/Theme.KitapOcr">

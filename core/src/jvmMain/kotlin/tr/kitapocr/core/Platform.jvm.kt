@@ -19,8 +19,11 @@ internal actual fun deflate(b: ByteArray): ByteArray {
     val d = java.util.zip.Deflater(java.util.zip.Deflater.DEFAULT_COMPRESSION, true); d.setInput(b); d.finish()
     val o = java.io.ByteArrayOutputStream(); val t = ByteArray(1 shl 15); while (!d.finished()) o.write(t, 0, d.deflate(t)); d.end(); return o.toByteArray()
 }
-internal actual fun forEachLexiconWord(f: (String) -> Unit): Boolean {
-    val st = Lexicon::class.java.getResourceAsStream("/tr_words.txt.gz") ?: return false
+private val slot = ThreadLocal<String?>()
+internal actual fun langSlot(): String? = slot.get()
+internal actual fun setLangSlot(v: String?) = slot.set(v)
+internal actual fun forEachLexiconWord(lang: String, f: (String) -> Unit): Boolean {
+    val st = Lexicon::class.java.getResourceAsStream("/${lang}_words.txt.gz") ?: return false
     GZIPInputStream(st).bufferedReader(Charsets.UTF_8).useLines { it.forEach(f) }; return true
 }
 

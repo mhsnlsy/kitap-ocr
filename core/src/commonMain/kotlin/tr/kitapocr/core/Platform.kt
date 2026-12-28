@@ -27,7 +27,7 @@ internal expect fun deflate(b: ByteArray): ByteArray
 internal expect fun parallelFor(n: Int, body: (Int) -> Unit)
 internal expect fun <T> locked(lock: Any, block: () -> T): T
 /** Sözlüğün her sözcüğü için [f]; sözlük bulunamazsa false. */
-internal expect fun forEachLexiconWord(f: (String) -> Unit): Boolean
+internal expect fun forEachLexiconWord(lang: String, f: (String) -> Unit): Boolean
 
 internal fun toRadians(d: Double) = d / 180.0 * kotlin.math.PI
 internal fun String.latin1() = ByteArray(length) { this[it].code.let { c -> if (c < 256) c else 63 }.toByte() }

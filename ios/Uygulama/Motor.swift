@@ -9,8 +9,11 @@ private final class AgKoprusu: NSObject, NativeNet {
     func lastCount() -> Int32 { o.lastCount }
 }
 private final class TessKoprusu: NSObject, NativeTess {
-    let t: Tess; init(_ t: Tess) { self.t = t }
-    func recognize(rgb: Int64, w: Int32, h: Int32) -> String? { t.recognize(rgb, w: w, h: h) }
+    // Bellek için aynı anda tek dil yüklü tutulur
+    let yol: String; private var t: Tess?, dil = ""
+    init(_ yol: String) { self.yol = yol }
+    func hazirla(_ d: String) -> Bool { if dil != d || t == nil { t = nil; t = Tess(data: yol, lang: d); dil = d }; return t != nil }
+    func recognize(lang: String, rgb: Int64, w: Int32, h: Int32) -> String? { hazirla(lang) ? t?.recognize(rgb, w: w, h: h) : nil }
 }
 
 struct Kutu: Equatable { var r: CGRect; var guven: Float }
@@ -25,15 +28,15 @@ final class Motor: ObservableObject {
     private var arka = UIBackgroundTaskIdentifier.invalid
 
     enum Hata: LocalizedError { case model, goruntu, silindi
-        var errorDescription: String? { switch self { case .model: return "OCR modelleri açılamadı"; case .goruntu: return "Fotoğraf okunamadı"; case .silindi: return "Sayfa silinmiş" } } }
+        var errorDescription: String? { switch self { case .model: return tx("OCR modelleri açılamadı", "Could not open the OCR models"); case .goruntu: return tx("Fotoğraf okunamadı", "Could not read the photo"); case .silindi: return tx("Sayfa silinmiş", "The page was deleted") } } }
 
     func motor() throws -> IosEngine {
         if let c = cekirdek { return c }
         let k = Bundle.main.bundleURL.appendingPathComponent("Modeller")
-        IosCore.shared.lexiconPath = k.appendingPathComponent("tr_words.txt").path
-        guard let o = OrtNet(det: k.appendingPathComponent("paddle_det.onnx").path, rec: k.appendingPathComponent("paddle_rec.onnx").path, threads: Int32(max(2, min(4, ProcessInfo.processInfo.activeProcessorCount / 2)))),
-              let t = Tess(data: k.appendingPathComponent("tessdata").path) else { throw Hata.model }
-        let c = IosEngine(net: AgKoprusu(o), tess: TessKoprusu(t)); cekirdek = c; return c
+        IosCore.shared.lexiconDir = k.path
+        guard let o = OrtNet(det: k.appendingPathComponent("paddle_det.onnx").path, rec: k.appendingPathComponent("paddle_rec.onnx").path, threads: Int32(max(2, min(4, ProcessInfo.processInfo.activeProcessorCount / 2)))) else { throw Hata.model }
+        let t = TessKoprusu(k.appendingPathComponent("tessdata").path); guard t.hazirla(Dil.turkce ? "tur" : "eng") else { throw Hata.model }
+        let c = IosEngine(net: AgKoprusu(o), tess: t); cekirdek = c; return c
     }
 
     /// Bekleyen sayfaları sırayla okur.
@@ -63,7 +66,7 @@ final class Motor: ObservableObject {
         let ayir: Int32 = s.yari != nil || s.duzeltilmis != nil ? 1 : (s.ayirma != 0 ? Int32(s.ayirma) : (Ayarlar.ayir ? 0 : 1))
         let duz = Ayarlar.duz && s.duzlestirme, parmak = Ayarlar.parmak && s.duzlestirme, yon = Ayarlar.yon && !s.elleDondu && s.yari == nil
         let numara = Ayarlar.numara, mod = Int32(Ayarlar.motor)
-        _ = kitap
+        let otomatik = kitap.dilOtomatik; var dil = kitap.kitapDili
         kuyruk.async {
             var kimlikler = [sid]
             do {
@@ -92,7 +95,7 @@ final class Motor: ObservableObject {
                             try? v.write(to: depo.dosya(k, ad), options: .atomic)
                             let eski = depo.sayfa(k, id)?.gorsel
                             depo.degistir(k, id) {
-                                $0.gorsel = ad; $0.en = Int(r.width); $0.boy = Int(r.height); $0.uyari = h.notes[i].isEmpty ? nil : h.notes[i]
+                                $0.gorsel = ad; $0.en = Int(r.width); $0.boy = Int(r.height); $0.uyari = h.notes[i].isEmpty ? nil : tx("Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin.", "A finger covers part of the text, which cannot be read. Capture this page again.")
                                 if veriler.count == 2 { let y = "yari_\(id).jpg"; try? yarilar[i].write(to: depo.dosya(k, y), options: .atomic); $0.yari = y; $0.ceyrek = 0; $0.elleDondu = true }
                                 else { $0.ceyrek = (s.ceyrek + Int(h.quarters)) % 4; if h.quarters != 0 { $0.elleDondu = true } }
                             }
@@ -104,13 +107,18 @@ final class Motor: ObservableObject {
                     let t1 = CACurrentMediaTime(); defer { print("SURE hazırlık=\(String(format: "%.1f", t1 - t0)) okuma=\(String(format: "%.1f", CACurrentMediaTime() - t1)) sayfa=\(h.images.count) motor=\(mod)") }
                     for (i, r) in h.images.enumerated() {
                         let id = kimlikler[i], n = Float(h.images.count)
-                        let c = try m.recognize(img: r, mode: mod, stripNumbers: numara, onProgress: { p in DispatchQueue.main.async { ilerleme?((Float(i) + p.floatValue) / n) } },
-                                                onWords: { w in guard kelime != nil else { return }; let q = Self.kutular(w); DispatchQueue.main.async { kelime?(i, q) } })
-                        let js = IosCore.shared.encode(r: c), q = Self.kutular(c.words)
+                        func okuDil(_ d: String) throws -> OcrPageResult { try m.recognize(img: r, lang: d, mode: mod, stripNumbers: numara, onProgress: { p in DispatchQueue.main.async { ilerleme?((Float(i) + p.floatValue) / n) } },
+                                                onWords: { w in guard kelime != nil else { return }; let q = Self.kutular(w); DispatchQueue.main.async { kelime?(i, q) } }) }
+                        var c = try okuDil(dil)
+                        // Sayfa öteki dildeymiş: o dilin modeli ve sözlüğüyle bir kez daha okunur
+                        if otomatik, let g = IosCore.shared.detectLanguage(text: c.text), g != dil { dil = g; c = try okuDil(g) }
+                        let sonuc = c, okunan = dil
+                        let js = IosCore.shared.encode(r: sonuc), q = Self.kutular(sonuc.words)
                         DispatchQueue.main.sync {
                             guard depo.sayfa(k, id) != nil else { return }
                             try? js.data(using: .utf8)?.write(to: depo.kelimeDosyasi(k, id), options: .atomic)
-                            depo.degistir(k, id) { $0.durum = .tamam; $0.metin = c.text; $0.kelime = q.count; $0.dusuk = q.filter { $0.guven < Ayarlar.dusukGuven }.count }
+                            depo.degistir(k, id) { $0.durum = .tamam; $0.metin = sonuc.text; $0.dil = okunan; $0.kelime = q.count; $0.dusuk = q.filter { $0.guven < Ayarlar.dusukGuven }.count }
+                            depo.degistir(k) { $0.diliYenile() }
                             self.tekrarBak(k, id); kelime?(i, q)
                         }
                     }

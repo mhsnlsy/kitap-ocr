@@ -9,6 +9,7 @@ object Dehyphenate {
     private val numberRange = Regex("([0-9])[-\\u2013][ \\t]*\\r?\\n[ \\t]*([0-9])")
     private val endsHyphen = Regex("(?<![\\p{L}\\p{M}])([\\p{L}\\p{M}]{2,})([$HY])[ \\t]*$")
     private val startsWord = Regex("^\\s*$TAIL")
+    private val HYPHENATING = setOf("well", "self", "half", "high", "full", "long", "short", "left", "right", "ill", "far", "middle", "present", "old", "hard", "deep")
     private const val VOWELS = "aeıioöuüâîûAEIİOÖUÜÂÎÛ"
 
     /** Bölünmüş iki parçanın nasıl birleşeceğini söyler: bitişik sözcük, gerçek tireli sözcük ya da null (dokunma). */
@@ -17,6 +18,14 @@ object Dehyphenate {
         if (hyphen == '\u00AD' || hyphen == '\u00AC') return glued                       // yumuşak tire: her zaman satır sonu bölmesi
         if (b[0].isUpperCase() && !a.all { it.isUpperCase() }) return if (a[0].isUpperCase()) real else null  // Türk-İslam
         if (!Lexicon.available) return glued
+        if (BookLang.en) {
+            if (a.lowercase() in HYPHENATING && Lexicon.contains(real)) return real        // well-known (sözlükte "wellknown" da var)
+            if (Lexicon.contains(glued)) return glued                                      // under-standing
+            if (Lexicon.contains(real)) return real                                        // well-known
+            if (hyphen == '\u2013' || hyphen == '\u2012') return null
+            // bitişiği bilinmeyen, iki yanı da geçerli sözcük gerçek birleşiktir: twentieth-century, ship-owner
+            return if (b.length >= 3 && Lexicon.contains(a) && Lexicon.contains(b)) real else glued
+        }
         if (Lexicon.contains(real)) return real                                            // sosyo-ekonomik, demir-çelik
         if (Lexicon.contains(glued)) return glued                                          // ya-zılmış
         if (hyphen == '\u2013' || hyphen == '\u2012') return null                         // uzun çizgi ara söz de olabilir; sözlük onaylamadıkça birleştirme

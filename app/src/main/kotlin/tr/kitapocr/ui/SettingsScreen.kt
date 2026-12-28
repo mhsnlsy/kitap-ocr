@@ -1,5 +1,6 @@
 package tr.kitapocr.ui
 
+import tr.kitapocr.tx
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,74 +67,74 @@ fun SettingsScreen(c: AppContainer, nav: NavController, onTheme: (Int) -> Unit) 
     var msg by remember { mutableStateOf<String?>(null) }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Ayarlar") }, navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Geri") } })
+        TopAppBar(title = { Text(tx("Ayarlar", "Settings")) }, navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tx("Geri", "Back")) } })
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("OCR motoru", style = MaterialTheme.typography.titleMedium)
+            Text(tx("OCR motoru", "OCR engine"), style = MaterialTheme.typography.titleMedium)
             EngineChoice.entries.forEach { e ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(engine == e, { engine = e; p.engine = e }, label = { Text(e.label) })
                 }
             }
-            Text("Karma, Tesseract'ı temel alıp Paddle ile düşük güvenli ve eksik satırları tamamlar. Varsayılan seçim, sentetik test setindeki ölçüme dayanır; gerçek kitaplarda sonuç değişebilir — sayfa bazında karşılaştırma ekranı ile kendi sayfalarınızda deneyin.",
+            Text(tx("Karma, Tesseract'ı temel alıp Paddle ile düşük güvenli ve eksik satırları tamamlar. Varsayılan seçim, sentetik test setindeki ölçüme dayanır; gerçek kitaplarda sonuç değişebilir — sayfa bazında karşılaştırma ekranı ile kendi sayfalarınızda deneyin.", "Hybrid starts from Tesseract and uses Paddle for uncertain and missing lines. The default is based on measurements with synthetic test pages; real books may differ. You can try your own pages on the comparison screen."),
                 style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
-            Text("Dil", style = MaterialTheme.typography.titleMedium)
-            Text("Türkçe (tur). Paddle çok dilli modeldir; Tesseract tur.traineddata kullanır. Latin harfli yabancı kelimeler de büyük oranda okunur.", style = MaterialTheme.typography.bodySmall)
+            Text(tx("Dil", "Language"), style = MaterialTheme.typography.titleMedium)
+            Text(tx("Türkçe ve İngilizce. Her sayfanın dili metninden anlaşılır; kitabın dilini Künye'den elle de seçebilirsiniz.", "Turkish and English. The language of each page is detected from its text; you can also fix a book's language in Book details."), style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(best, { best = true; p.tessBest = true }, label = { Text("Tesseract: best (daha doğru)") })
-                FilterChip(!best, { best = false; p.tessBest = false }, label = { Text("fast (daha hızlı)") })
+                FilterChip(best, { best = true; p.tessBest = true }, label = { Text(tx("Tesseract: best (daha doğru)", "Tesseract: best (more accurate)")) })
+                FilterChip(!best, { best = false; p.tessBest = false }, label = { Text(tx("fast (daha hızlı)", "fast (quicker)")) })
             }
             HorizontalDivider()
-            Text("Görüntü ön işleme (yalnızca türev kopya; orijinal korunur)", style = MaterialTheme.typography.titleMedium)
-            Toggle("Otomatik sayfa yönü", "Yan/ters çekilmiş sayfayı OCR ile algılayıp döndürür (orijinal korunur)", p.autoOrient) { p.autoOrient = it }
-            Toggle("Kıvrık sayfayı düzleştir", "Ciltte bükülen satırları düz hâle getirir", p.flatten) { p.flatten = it }
-            Toggle("Çift sayfayı ayır", "Yan yana iki sayfayı sol ve sağ olarak böler", p.splitSpread) { p.splitSpread = it }
-            Toggle("Parmağı sil", "Kenardan giren parmağı kâğıt rengiyle kapatır; altındaki yazı geri gelmez", p.removeFinger) { p.removeFinger = it }
-            Toggle("Sayfa numaralarını yok say", "Sayfanın üst/alt şeridindeki tek başına sayıları metne almaz", p.stripPageNumbers) { p.stripPageNumbers = it }
-            Toggle("Eğiklik düzeltme", "Sayfa açısını tahmin edip düzeltir", p.preDeskew) { p.preDeskew = it }
-            Toggle("Gri tonlama", "", p.preGray) { p.preGray = it }
-            Toggle("Kontrast germe", "Soluk baskılarda yardımcı olabilir", p.preContrast) { p.preContrast = it }
-            Toggle("Gürültü azaltma", "Hafif bulanıklaştırır; küçük puntoda zarar verebilir", p.preDenoise) { p.preDenoise = it }
-            Toggle("Uyarlamalı eşikleme", "Siyah-beyaza çevirir; fotoğraf/renkli zeminlerde risklidir", p.preAdaptive) { p.preAdaptive = it }
-            Text("Ön işleme her zaman fayda sağlamaz. Varsayılan hepsi kapalı; kendi sayfalarınızda karşılaştırarak seçin.", style = MaterialTheme.typography.bodySmall)
+            Text(tx("Görüntü ön işleme (yalnızca türev kopya; orijinal korunur)", "Image preparation (works on a copy; the original is kept)"), style = MaterialTheme.typography.titleMedium)
+            Toggle(tx("Otomatik sayfa yönü", "Automatic page rotation"), tx("Yan/ters çekilmiş sayfayı OCR ile algılayıp döndürür (orijinal korunur)", "Detects and turns sideways or upside-down pages (original kept)"), p.autoOrient) { p.autoOrient = it }
+            Toggle(tx("Kıvrık sayfayı düzleştir", "Flatten curved pages"), tx("Ciltte bükülen satırları düz hâle getirir", "Straightens lines that bend near the spine"), p.flatten) { p.flatten = it }
+            Toggle(tx("Çift sayfayı ayır", "Split into two pages"), tx("Yan yana iki sayfayı sol ve sağ olarak böler", "Divides a two-page photo into left and right"), p.splitSpread) { p.splitSpread = it }
+            Toggle(tx("Parmağı sil", "Remove fingers"), tx("Kenardan giren parmağı kâğıt rengiyle kapatır; altındaki yazı geri gelmez", "Covers a finger at the edge with paper colour; text under it cannot be recovered"), p.removeFinger) { p.removeFinger = it }
+            Toggle(tx("Sayfa numaralarını yok say", "Ignore page numbers"), tx("Sayfanın üst/alt şeridindeki tek başına sayıları metne almaz", "Leaves standalone numbers at the top or bottom out of the text"), p.stripPageNumbers) { p.stripPageNumbers = it }
+            Toggle(tx("Eğiklik düzeltme", "Deskew"), tx("Sayfa açısını tahmin edip düzeltir", "Estimates and corrects the page angle"), p.preDeskew) { p.preDeskew = it }
+            Toggle(tx("Gri tonlama", "Greyscale"), "", p.preGray) { p.preGray = it }
+            Toggle(tx("Kontrast germe", "Stretch contrast"), tx("Soluk baskılarda yardımcı olabilir", "May help with faded print"), p.preContrast) { p.preContrast = it }
+            Toggle(tx("Gürültü azaltma", "Reduce noise"), tx("Hafif bulanıklaştırır; küçük puntoda zarar verebilir", "Blurs slightly; may hurt small print"), p.preDenoise) { p.preDenoise = it }
+            Toggle(tx("Uyarlamalı eşikleme", "Adaptive threshold"), tx("Siyah-beyaza çevirir; fotoğraf/renkli zeminlerde risklidir", "Turns the page black and white; risky with photos or coloured backgrounds"), p.preAdaptive) { p.preAdaptive = it }
+            Text(tx("Ön işleme her zaman fayda sağlamaz. Varsayılan hepsi kapalı; kendi sayfalarınızda karşılaştırarak seçin.", "These steps do not always help. They are off by default; compare on your own pages before choosing."), style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
-            Text("Performans", style = MaterialTheme.typography.titleMedium)
+            Text(tx("Performans", "Performance"), style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Sakin (2 iş parçacığı)", "Dengeli", "Hızlı").forEachIndexed { i, l -> FilterChip(perf == i, { perf = i; p.performance = i }, label = { Text(l) }) }
+                listOf(tx("Sakin (2 iş parçacığı)", "Calm (2 threads)"), tx("Dengeli", "Balanced"), tx("Hızlı", "Fast")).forEachIndexed { i, l -> FilterChip(perf == i, { perf = i; p.performance = i }, label = { Text(l) }) }
             }
-            Text("Çalışan iş parçacığı: ${p.threads()} (tespit edilen çekirdek: ${Runtime.getRuntime().availableProcessors()})", style = MaterialTheme.typography.bodySmall)
-            Text("İşlenecek en uzun kenar: ${maxSide.toInt()} px")
+            Text(tx("Çalışan iş parçacığı: ${p.threads()} (tespit edilen çekirdek: ${Runtime.getRuntime().availableProcessors()})", "Threads in use: ${p.threads()} (cores found: ${Runtime.getRuntime().availableProcessors()})"), style = MaterialTheme.typography.bodySmall)
+            Text(tx("İşlenecek en uzun kenar: ${maxSide.toInt()} px", "Longest side to process: ${maxSide.toInt()} px"))
             Slider(maxSide, { maxSide = it }, valueRange = 1600f..4000f, steps = 11, onValueChangeFinished = { p.maxSide = maxSide.toInt() })
-            Text("Sayfalar sırayla işlenir; cihaz ciddi ısınırsa iş soğuyana kadar bekler. Yüksek çözünürlük küçük puntoda doğruluğu artırır, süreyi ve belleği de artırır.", style = MaterialTheme.typography.bodySmall)
-            Text("Düşük güven eşiği: %${(lowConf * 100).toInt()}")
+            Text(tx("Sayfalar sırayla işlenir; cihaz ciddi ısınırsa iş soğuyana kadar bekler. Yüksek çözünürlük küçük puntoda doğruluğu artırır, süreyi ve belleği de artırır.", "Pages are read one at a time; if the device gets very hot, work waits until it cools. Higher resolution helps small print but takes more time and memory."), style = MaterialTheme.typography.bodySmall)
+            Text(tx("Düşük güven eşiği: %${(lowConf * 100).toInt()}", "Low-confidence threshold: ${(lowConf * 100).toInt()}%"))
             Slider(lowConf, { lowConf = it }, valueRange = 0.5f..0.98f, onValueChangeFinished = { p.lowConf = lowConf })
             HorizontalDivider()
-            Text("Tema", style = MaterialTheme.typography.titleMedium)
+            Text(tx("Tema", "Theme"), style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Sistem", "Açık", "Koyu (AMOLED)").forEachIndexed { i, l -> FilterChip(theme == i, { theme = i; onTheme(i) }, label = { Text(l) }) }
+                listOf(tx("Sistem", "System"), tx("Açık", "Light"), tx("Koyu (AMOLED)", "Dark (AMOLED)")).forEachIndexed { i, l -> FilterChip(theme == i, { theme = i; onTheme(i) }, label = { Text(l) }) }
             }
             HorizontalDivider()
-            Text("Modeller", style = MaterialTheme.typography.titleMedium)
-            models.forEach { (n, s) -> Text("$n: ${if (s > 0) formatBytes(s) else "henüz açılmadı"}", style = MaterialTheme.typography.bodySmall) }
+            Text(tx("Modeller", "Models"), style = MaterialTheme.typography.titleMedium)
+            models.forEach { (n, s) -> Text("$n: ${if (s > 0) formatBytes(s) else tx("henüz açılmadı", "not unpacked yet")}", style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ scope.launch { msg = "Modeller hazırlanıyor…"; withContext(Dispatchers.IO) { c.store.ensure() }; models = c.store.report(); msg = "Modeller hazır" } }) { Text("Modelleri doğrula/aç") }
-                OutlinedButton({ scope.launch { msg = "Yeniden kuruluyor…"; c.runner.withEngines { c.runner.engines.release(); c.store.reset() }; models = c.store.report(); msg = "Modeller yeniden kuruldu" } }) { Text("Yeniden kur") }
+                OutlinedButton({ scope.launch { msg = tx("Modeller hazırlanıyor…", "Preparing models…"); withContext(Dispatchers.IO) { c.store.ensure() }; models = c.store.report(); msg = tx("Modeller hazır", "Models are ready") } }) { Text(tx("Modelleri doğrula/aç", "Check/unpack models")) }
+                OutlinedButton({ scope.launch { msg = tx("Yeniden kuruluyor…", "Reinstalling…"); c.runner.withEngines { c.runner.engines.release(); c.store.reset() }; models = c.store.report(); msg = tx("Modeller yeniden kuruldu", "Models reinstalled") } }) { Text(tx("Yeniden kur", "Reinstall")) }
             }
             msg?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-            Text("Modeller APK içindedir; OCR çevrimdışı çalışır. İnternet yalnızca ISBN'den kitap bilgisi (ad, yazar, yayınevi) getirmek için kullanılır ve yalnızca ISBN numarası gönderilir; sayfa görüntüleri ve metinler cihazdan çıkmaz.", style = MaterialTheme.typography.bodySmall)
+            Text(tx("Modeller APK içindedir; OCR çevrimdışı çalışır. İnternet yalnızca ISBN'den kitap bilgisi (ad, yazar, yayınevi) getirmek için kullanılır ve yalnızca ISBN numarası gönderilir; sayfa görüntüleri ve metinler cihazdan çıkmaz.", "The models come with the app and work offline. The internet is only used to look up a book (title, author, publisher) and only the ISBN is sent; page photos and text never leave your device."), style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
-            Text("Önbellek", style = MaterialTheme.typography.titleMedium)
+            Text(tx("Önbellek", "Cache"), style = MaterialTheme.typography.titleMedium)
             var cacheSize by remember { mutableStateOf(tr.kitapocr.data.CacheGuard.size(ctx)) }
-            Text("Geçici dosyalar: ${formatBytes(cacheSize)} (uygulama bunu en fazla ~${tr.kitapocr.data.CacheGuard.LIMIT shr 20} MB'ta tutar). Kitaplarınız ve sayfalarınız önbellekte değildir.", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton({ tr.kitapocr.data.CacheGuard.clear(ctx); cacheSize = tr.kitapocr.data.CacheGuard.size(ctx) }) { Text("Önbelleği temizle") }
+            Text(tx("Geçici dosyalar: ${formatBytes(cacheSize)} (uygulama bunu en fazla ~${tr.kitapocr.data.CacheGuard.LIMIT shr 20} MB'ta tutar). Kitaplarınız ve sayfalarınız önbellekte değildir.", "Temporary files: ${formatBytes(cacheSize)} (kept under ~${tr.kitapocr.data.CacheGuard.LIMIT shr 20} MB). Your books and pages are not in the cache."), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton({ tr.kitapocr.data.CacheGuard.clear(ctx); cacheSize = tr.kitapocr.data.CacheGuard.size(ctx) }) { Text(tx("Önbelleği temizle", "Clear cache")) }
             HorizontalDivider()
-            Text("Cihaz", style = MaterialTheme.typography.titleMedium)
+            Text(tx("Cihaz", "Device"), style = MaterialTheme.typography.titleMedium)
             val soc = if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
             Text("${Build.MANUFACTURER} ${Build.MODEL} · SoC: $soc · ABI: ${Build.SUPPORTED_ABIS.firstOrNull()} · Android ${Build.VERSION.RELEASE}", style = MaterialTheme.typography.bodySmall)
             val rt = Runtime.getRuntime()
-            Text("Uygulama bellek sınırı: ${rt.maxMemory() shr 20} MB", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton({ nav.navigate("licenses") }, Modifier.fillMaxWidth()) { Text("Açık kaynak lisansları") }
+            Text(tx("Uygulama bellek sınırı: ${rt.maxMemory() shr 20} MB", "App memory limit: ${rt.maxMemory() shr 20} MB"), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton({ nav.navigate("licenses") }, Modifier.fillMaxWidth()) { Text(tx("Açık kaynak lisansları", "Open-source licences")) }
         }
     }
 }

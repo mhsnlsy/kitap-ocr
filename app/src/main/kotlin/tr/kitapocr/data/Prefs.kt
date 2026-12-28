@@ -1,12 +1,14 @@
 package tr.kitapocr.data
 
+import tr.kitapocr.tx
 import android.content.Context
 import androidx.core.content.edit
 
-enum class EngineChoice(val label: String) {
+enum class EngineChoice(private val tr: String, private val en: String = tr) {
     PADDLE("PaddleOCR (PP-OCRv6)"),
     TESSERACT("Tesseract 5"),
-    HYBRID("Karma (Tesseract + PaddleOCR)"),
+    HYBRID("Karma (Tesseract + PaddleOCR)", "Hybrid (Tesseract + PaddleOCR)");
+    val label: String get() = tx(tr, en)
 }
 
 /** Kullanıcı ayarları (yalnızca cihazda saklanır). */

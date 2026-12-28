@@ -54,9 +54,9 @@ struct Kitaplik: View {
             if depo.kitaplar.isEmpty {
                 VStack(spacing: 14) {
                     Image(systemName: "book.closed").font(.system(size: 52, weight: .light)).foregroundColor(Renk.vurgu)
-                    Text("Kâğıt kitabını e-kitaba çevir").font(.title3.weight(.semibold))
-                    Text("Sayfaları tara, metin telefonunda okunsun, dipnotları bağlı bir EPUB olarak al.").font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
-                    Button { yeni = true } label: { Text("İlk kitabı ekle").frame(minWidth: 180, minHeight: 32).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent).padding(.top, 6)
+                    Text(tx("Kâğıt kitabını e-kitaba çevir", "Turn your paper book into an e-book")).font(.title3.weight(.semibold))
+                    Text(tx("Sayfaları tara, metin telefonunda okunsun, dipnotları bağlı bir EPUB olarak al.", "Scan the pages, let your phone read them, and get an EPUB with working footnotes.")).font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
+                    Button { yeni = true } label: { Text(tx("İlk kitabı ekle", "Add your first book")).frame(minWidth: 180, minHeight: 32).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent).padding(.top, 6)
                 }.padding(32)
             } else {
                 List {
@@ -66,10 +66,10 @@ struct Kitaplik: View {
                 }.listStyle(.insetGrouped).saydam()
             }
         }
-        .navigationTitle("Kitaplarım")
+        .navigationTitle(tx("Kitaplarım", "My books"))
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) { Button { ayar = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Ayarlar") }
-            ToolbarItem(placement: .navigationBarTrailing) { Button { yeni = true } label: { Image(systemName: "plus") }.accessibilityLabel("Kitap ekle") }
+            ToolbarItem(placement: .navigationBarLeading) { Button { ayar = true } label: { Image(systemName: "gearshape") }.accessibilityLabel(tx("Ayarlar", "Settings")) }
+            ToolbarItem(placement: .navigationBarTrailing) { Button { yeni = true } label: { Image(systemName: "plus") }.accessibilityLabel(tx("Kitap ekle", "Add book")) }
         }
         .sheet(isPresented: $yeni) { Kunye(kitap: nil) { ac = $0 } }
         .sheet(isPresented: $ayar) { AyarGorunumu() }
@@ -81,7 +81,7 @@ struct Kitaplik: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(k.ad).font(.headline).lineLimit(2)
                 if !k.yazar.isEmpty { Text(k.yazar).font(.subheadline).foregroundColor(.secondary).lineLimit(1) }
-                Text(k.sayfalar.isEmpty ? "Henüz sayfa yok" : "\(k.sayfalar.count) sayfa, \(k.tamam) okundu").font(.caption).foregroundColor(.secondary)
+                Text(k.sayfalar.isEmpty ? tx("Henüz sayfa yok", "No pages yet") : tx("\(k.sayfalar.count) sayfa, \(k.tamam) okundu", "\(k.sayfalar.count) pages, \(k.tamam) read")).font(.caption).foregroundColor(.secondary)
             }
         }.padding(.vertical, 4)
     }
@@ -99,18 +99,20 @@ struct Kunye: View {
         NavigationView {
             Form {
                 Section {
-                    HStack { TextField("ISBN", text: $b.isbn).keyboardType(.numbersAndPunctuation); Button { barkod = true } label: { Image(systemName: "barcode.viewfinder").font(.title3) }.accessibilityLabel("Barkod okut") }
-                    Button { ara() } label: { HStack { Text("Bilgileri ISBN'den getir"); if ariyor { Spacer(); ProgressView() } } }.disabled(b.isbn.isEmpty || ariyor)
+                    HStack { TextField("ISBN", text: $b.isbn).keyboardType(.numbersAndPunctuation); Button { barkod = true } label: { Image(systemName: "barcode.viewfinder").font(.title3) }.accessibilityLabel(tx("Barkod okut", "Scan barcode")) }
+                    Button { ara() } label: { HStack { Text(tx("Bilgileri ISBN'den getir", "Get details from ISBN")); if ariyor { Spacer(); ProgressView() } } }.disabled(b.isbn.isEmpty || ariyor)
                     if let m = mesaj { Text(m).font(.footnote).foregroundColor(.secondary) }
-                } footer: { Text("Yalnız ISBN numarası gönderilir. İnternet yoksa aşağıya elle yazın.") }
-                Section { TextField("Kitap adı", text: $b.ad); TextField("Yazar", text: $b.yazar); TextField("Yayınevi", text: $b.yayinevi); TextField("Yıl", text: $b.yil).keyboardType(.numberPad) }
+                } footer: { Text(tx("Yalnız ISBN numarası gönderilir. İnternet yoksa aşağıya elle yazın.", "Only the ISBN is sent. If you are offline, type the details below.")) }
+                Section { TextField(tx("Kitap adı", "Title"), text: $b.ad); TextField(tx("Yazar", "Author"), text: $b.yazar); TextField(tx("Yayınevi", "Publisher"), text: $b.yayinevi); TextField(tx("Yıl", "Year"), text: $b.yil).keyboardType(.numberPad) }
+                Section { Picker(tx("Kitabın dili", "Book language"), selection: Binding(get: { b.dilSabit == true ? b.kitapDili : "" }, set: { b.dilSabit = !$0.isEmpty; if !$0.isEmpty { b.dil = $0 } })) { Text(tx("Otomatik", "Automatic")).tag(""); Text("Türkçe").tag("tr"); Text("English").tag("en") }.pickerStyle(.segmented) }
+                    header: { Text(tx("Kitabın dili", "Book language")) } footer: { Text(tx("Otomatik: dil, okunan sayfalardan anlaşılır.", "Automatic: the language is detected from the pages.")) }
             }
-            .saydam().navigationTitle(kitap == nil ? "Yeni kitap" : "Künye").navigationBarTitleDisplayMode(.inline)
+            .saydam().navigationTitle(kitap == nil ? tx("Yeni kitap", "New book") : tx("Künye", "Book details")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Vazgeç") { kapat() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Kaydet") {
-                    if b.ad.trimmingCharacters(in: .whitespaces).isEmpty { b.ad = "Adsız kitap" }
-                    if kitap == nil { Depo.ortak.ekle(b) } else { Depo.ortak.degistir(b.id) { $0.ad = b.ad; $0.yazar = b.yazar; $0.yayinevi = b.yayinevi; $0.yil = b.yil; $0.isbn = b.isbn } }
+                ToolbarItem(placement: .cancellationAction) { Button(tx("Vazgeç", "Cancel")) { kapat() } }
+                ToolbarItem(placement: .confirmationAction) { Button(tx("Kaydet", "Save")) {
+                    if b.ad.trimmingCharacters(in: .whitespaces).isEmpty { b.ad = tx("Adsız kitap", "Untitled book") }
+                    b.diliYenile(); if kitap == nil { Depo.ortak.ekle(b) } else { Depo.ortak.degistir(b.id) { $0.ad = b.ad; $0.yazar = b.yazar; $0.yayinevi = b.yayinevi; $0.yil = b.yil; $0.isbn = b.isbn; $0.dil = b.dil; $0.dilSabit = b.dilSabit; $0.diliYenile() } }
                     kapat(); if kitap == nil { bitti(b.id) }
                 } }
             }
@@ -118,10 +120,10 @@ struct Kunye: View {
         }.navigationViewStyle(.stack).onAppear { if let k = kitap, b.ad.isEmpty { b = k } }
     }
     private func ara() {
-        guard let i = IosKopru.isbn(b.isbn) else { mesaj = "Bu numara geçerli bir ISBN değil."; return }
+        guard let i = IosKopru.isbn(b.isbn) else { mesaj = tx("Bu numara geçerli bir ISBN değil.", "This number is not a valid ISBN."); return }
         b.isbn = i; ariyor = true; mesaj = nil
         KitapBilgisi.getir(i) { r in ariyor = false
-            guard let r = r else { mesaj = "Kitap bulunamadı ya da internet yok. Bilgileri elle yazabilirsiniz."; return }
+            guard let r = r else { mesaj = tx("Kitap bulunamadı ya da internet yok. Bilgileri elle yazabilirsiniz.", "Book not found, or no internet connection. You can type the details yourself."); return }
             if b.ad.isEmpty { b.ad = r.title }; if b.yazar.isEmpty { b.yazar = r.author }; if b.yayinevi.isEmpty { b.yayinevi = r.publisher }; if b.yil.isEmpty { b.yil = r.year }
         }
     }
@@ -138,17 +140,17 @@ struct AyarGorunumu: View {
     var body: some View {
         NavigationView {
             Form {
-                Section { Toggle("Kıvrık sayfayı düzleştir", isOn: $duz); Toggle("Çift sayfayı ayır", isOn: $ayir); Toggle("Parmağı sil", isOn: $parmak); Toggle("Yan çekilen sayfayı çevir", isOn: $yon); Toggle("Sayfa numaralarını metne alma", isOn: $numara) }
-                    header: { Text("Sayfa") } footer: { Text("Özgün fotoğraf değişmez. Parmağın altında kalan yazı geri gelmez.") }
-                Section { Picker("Okuma", selection: $motor) { Text("En doğru").tag(0); Text("Hızlı").tag(1) }.pickerStyle(.segmented) }
-                    footer: { Text("En doğru: iki motor birlikte okur, Türkçe harfler sözlükle denetlenir. Hızlı: tek motor; eski telefonlarda süreyi kısaltır.") }
-                Section { NavigationLink("Açık kaynak lisansları") { Lisanslar() } } footer: { Text("Okuma telefonunuzda yapılır; sayfalarınız hiçbir yere gönderilmez.") }
-            }.saydam().navigationTitle("Ayarlar").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Bitti") { kapat() } } }
+                Section { Toggle(tx("Kıvrık sayfayı düzleştir", "Flatten curved pages"), isOn: $duz); Toggle(tx("Çift sayfayı ayır", "Split into two pages"), isOn: $ayir); Toggle(tx("Parmağı sil", "Remove fingers"), isOn: $parmak); Toggle(tx("Yan çekilen sayfayı çevir", "Turn sideways pages"), isOn: $yon); Toggle(tx("Sayfa numaralarını metne alma", "Leave page numbers out of the text"), isOn: $numara) }
+                    header: { Text(tx("Sayfa", "Page")) } footer: { Text(tx("Özgün fotoğraf değişmez. Parmağın altında kalan yazı geri gelmez.", "The original photo is never changed. Text under a finger cannot be recovered.")) }
+                Section { Picker(tx("Okuma", "Reading"), selection: $motor) { Text(tx("En doğru", "Most accurate")).tag(0); Text(tx("Hızlı", "Fast")).tag(1) }.pickerStyle(.segmented) }
+                    footer: { Text(tx("En doğru: iki motor birlikte okur, Türkçe harfler sözlükle denetlenir. Hızlı: tek motor; eski telefonlarda süreyi kısaltır.", "Most accurate: two engines read together and words are checked against a dictionary. Fast: one engine; quicker on older phones.")) }
+                Section { NavigationLink(tx("Açık kaynak lisansları", "Open-source licences")) { Lisanslar() } } footer: { Text(tx("Okuma telefonunuzda yapılır; sayfalarınız hiçbir yere gönderilmez.", "Reading happens on your phone; your pages are not sent anywhere.")) }
+            }.saydam().navigationTitle(tx("Ayarlar", "Settings")).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button(tx("Bitti", "Done")) { kapat() } } }
         }.navigationViewStyle(.stack)
     }
 }
 struct Lisanslar: View {
     var body: some View {
-        ScrollView { Text((Bundle.main.url(forResource: "THIRD_PARTY_LICENSES", withExtension: "md").flatMap { try? String(contentsOf: $0, encoding: .utf8) }) ?? "").font(.footnote).padding() }.navigationTitle("Lisanslar").navigationBarTitleDisplayMode(.inline)
+        ScrollView { Text((Bundle.main.url(forResource: "THIRD_PARTY_LICENSES", withExtension: "md").flatMap { try? String(contentsOf: $0, encoding: .utf8) }) ?? "").font(.footnote).padding() }.navigationTitle(tx("Lisanslar", "Licences")).navigationBarTitleDisplayMode(.inline)
     }
 }

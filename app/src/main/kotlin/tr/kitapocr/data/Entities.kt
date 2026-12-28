@@ -12,6 +12,8 @@ data class BookEntity(
     val year: String = "",
     val isbn: String = "",
     val language: String = "tr",
+    /** Dil sayfaların metninden kendiliğinden belirlenir; kullanıcı elle seçerse kapanır. */
+    @androidx.room.ColumnInfo(defaultValue = "1") val langAuto: Boolean = true,
     val coverPageId: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),

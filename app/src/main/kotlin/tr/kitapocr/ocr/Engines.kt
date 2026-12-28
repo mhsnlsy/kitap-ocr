@@ -1,5 +1,6 @@
 package tr.kitapocr.ocr
 
+import tr.kitapocr.tx
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -30,16 +31,14 @@ class ModelStore(private val ctx: Context) {
     @Synchronized fun ensure() {
         copyAsset("paddle_det.onnx", paddleDet)
         copyAsset("paddle_rec.onnx", paddleRec)
-        copyAsset("tessdata_best/tur.traineddata", File(tessDir(true), "tur.traineddata"))
-        copyAsset("tessdata_fast/tur.traineddata", File(tessDir(false), "tur.traineddata"))
+        for (l in LANGS) for (b in listOf(true, false)) copyAsset("${tessDir(b).name}/$l.traineddata", File(tessDir(b), "$l.traineddata"))
     }
 
     fun report(): List<Pair<String, Long>> = listOf(
-        "PaddleOCR tespit modeli (PP-OCRv6 det)" to paddleDet.length(),
-        "PaddleOCR tanıma modeli (PP-OCRv6 rec, çok dilli, Türkçe dahil)" to paddleRec.length(),
-        "Tesseract tur.traineddata (tessdata_best)" to File(tessDir(true), "tur.traineddata").length(),
-        "Tesseract tur.traineddata (tessdata_fast)" to File(tessDir(false), "tur.traineddata").length(),
-    )
+        tx("PaddleOCR tespit modeli (PP-OCRv6 det)", "PaddleOCR detection model (PP-OCRv6 det)") to paddleDet.length(),
+        tx("PaddleOCR tanıma modeli (PP-OCRv6 rec, çok dilli, Türkçe dahil)", "PaddleOCR recognition model (PP-OCRv6 rec, multilingual)") to paddleRec.length(),
+    ) + LANGS.flatMap { l -> listOf(true, false).map { b -> "Tesseract $l.traineddata (${tessDir(b).name})" to File(tessDir(b), "$l.traineddata").length() } }
+    private val LANGS get() = listOf("tur", "eng")
 
     fun reset() { dir.deleteRecursively(); dir.mkdirs(); ensure() }
 }
@@ -52,7 +51,7 @@ object BitmapIo {
         var sample = 1
         while (maxOf(o.outWidth, o.outHeight) / sample > maxSide * 1.5) sample *= 2
         val opt = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        var bmp = BitmapFactory.decodeFile(path, opt) ?: error("Görüntü okunamadı: $path")
+        var bmp = BitmapFactory.decodeFile(path, opt) ?: error(tx("Görüntü okunamadı: $path", "Could not read the image: $path"))
         val m = maxOf(bmp.width, bmp.height)
         if (m > maxSide) {
             val k = maxSide.toFloat() / m
@@ -88,9 +87,9 @@ object BitmapIo {
     }
 }
 
-class TesseractEngine(dataDir: String) : AutoCloseable {
-    private val handle: Long = TessNative.create(dataDir, "tur")
-    init { require(handle != 0L) { "Tesseract başlatılamadı (tur.traineddata yüklenemedi)" } }
+class TesseractEngine(dataDir: String, lang: String) : AutoCloseable {
+    private val handle: Long = TessNative.create(dataDir, lang)
+    init { require(handle != 0L) { tx("Tesseract başlatılamadı ($lang.traineddata yüklenemedi)", "Could not start Tesseract ($lang.traineddata)") } }
 
     fun recognize(rgb: RasterImage, gray: GrayImage?): OcrPageResult {
         val t0 = System.nanoTime()

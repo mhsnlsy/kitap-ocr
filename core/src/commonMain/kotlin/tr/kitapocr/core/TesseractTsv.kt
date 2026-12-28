@@ -2,7 +2,7 @@ package tr.kitapocr.core
 
 /** Tesseract JNI köprüsünün sekmeli çıktısını (blok, satır, x, y, w, h, güven 0..100, metin) [WordBox] listesine çevirir. */
 object TesseractTsv {
-    fun parse(tsv: String, imageW: Int, imageH: Int, engineName: String, durationMs: Long, language: String = "tur"): OcrPageResult {
+    fun parse(tsv: String, imageW: Int, imageH: Int, engineName: String, durationMs: Long, language: String = BookLang.tesseract(BookLang.current)): OcrPageResult {
         val words = ArrayList<WordBox>()
         var lineNo = -1; var lastKey = Pair(-1, -1)
         for (ln in tsv.lineSequence()) {

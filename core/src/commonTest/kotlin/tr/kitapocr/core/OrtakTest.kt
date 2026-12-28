@@ -63,4 +63,20 @@ class OrtakTest {
         for (s in b.sections) for (x in s.blocks) o.append(if (x is Block.Para) x.pieces.joinToString("") { it.text } else "").append('\n')
         assertTrue("— Evet, dedi" in o, o.toString()); assertEquals(2, o.count { Footnotes.isMark(it) }, o.toString())
     }
+
+    @Test fun ingilizce() = BookLang.with("en") {
+        if (!Lexicon.available) return@with // iPhone çekirdek testinde sözlük dosyası yok
+        assertTrue(Lexicon.contains("Understanding")); assertTrue(Lexicon.contains("INDIVIDUAL")); assertTrue(!Lexicon.contains("yazılmış"))
+        assertEquals("the understanding of a well-known man", Dehyphenate.apply("the under-\nstanding of a well-\nknown man"))
+        assertEquals("twentieth-century", Dehyphenate.join("twentieth", '-', "century"))
+        fun w(t: String) = WordBox(t, .1f, .1f, .1f, .02f, .9f)
+        assertEquals("with It café Istanbul", Consensus.repairAll(listOf(w("wıth"), w("It"), w("café"), w("Istanbul"))).joinToString(" ") { it.text })
+    }
+    @Test fun dilTanima() {
+        assertEquals("en", BookLang.detect("In the winter of 1919 the daily life of the port changed beyond recognition and passengers were searched without explanation by the guards."))
+        assertEquals("tr", BookLang.detect("Limana giren her geminin yükü ayrıntılı olarak kayda geçiriliyordu ve bu kayıtlar daha sonra bir depoda saklandı; ancak çok azı bugüne kadar geldi, çünkü bir yangın çıktı."))
+        assertEquals(null, BookLang.detect("The end of it")); assertEquals("tr", BookLang.current)
+        assertEquals("en", BookLang.majority("tr", listOf("tur" to 50, "eng" to 300))); assertEquals("tr", BookLang.majority("tr", emptyList()))
+        assertEquals("en", Isbn.language("978-0-306-40615-7")); assertEquals("tr", Isbn.language("978-975-08-0294-2"))
+    }
 }

@@ -97,6 +97,6 @@ object HybridMerge {
         }
         // 4) İki motorun aynı konumdaki farklı okumaları (ı/i, u/ü, g/ğ, c/ç, o/ö, s/ş ve noktalama) sözlük + güvenle çözülür
         val final = Consensus.reconcile(out, paddle.words)
-        return OcrPageResult("Karma (Tesseract + PaddleOCR)", "tur", tess.imageWidth, tess.imageHeight, final, durationMs)
+        return OcrPageResult("Karma (Tesseract + PaddleOCR)", BookLang.tesseract(BookLang.current), tess.imageWidth, tess.imageHeight, final, durationMs)
     }
 }

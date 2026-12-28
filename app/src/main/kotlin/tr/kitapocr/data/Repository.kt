@@ -1,5 +1,6 @@
 package tr.kitapocr.data
 
+import tr.kitapocr.tx
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -57,7 +58,16 @@ class Repository(private val ctx: Context, private val db: AppDatabase) {
         check(id)
         all().filter { it.dupOf == id }.sortedBy { it.position }.forEach { check(it.id) }
     }
-    suspend fun updateBook(b: BookEntity) = db.books().update(b.copy(updatedAt = System.currentTimeMillis()))
+    suspend fun updateBook(b: BookEntity) = db.books().update(withLanguage(b).copy(updatedAt = System.currentTimeMillis()))
+
+    /** Otomatik dilde: okunmuş sayfaların çoğunluğu; hiç sayfa yoksa ISBN'in yayın grubu; o da yoksa eldeki dil. */
+    private suspend fun withLanguage(b: BookEntity): BookEntity {
+        if (!b.langAuto) return b
+        val pages = db.pages().languages(b.id).filter { it.words > 0 }.map { it.language to it.words }
+        return b.copy(language = if (pages.isEmpty()) tr.kitapocr.core.Isbn.language(b.isbn) ?: b.language else tr.kitapocr.core.BookLang.majority(b.language, pages))
+    }
+    /** Sayfa okunduktan sonra çağrılır. Güncel satır üzerinden yazar; o sırada yapılan künye değişikliğini ezmez. */
+    suspend fun refreshLanguage(bookId: Long) = db.withTransaction { db.books().get(bookId)?.let { b -> val n = withLanguage(b); if (n.language != b.language) db.books().update(n) } }
     suspend fun nextPending(bookId: Long) = db.pages().nextPending(bookId)
     suspend fun pendingCount(bookId: Long) = db.pages().pendingCount(bookId)
     suspend fun booksWithPending() = db.pages().booksWithPending()
@@ -68,8 +78,8 @@ class Repository(private val ctx: Context, private val db: AppDatabase) {
     private fun origDir(id: Long) = File(bookDir(id), "orig").also { it.mkdirs() }
     private fun derivedDir(id: Long) = File(bookDir(id), "derived").also { it.mkdirs() }
 
-    suspend fun createBook(title: String, author: String, publisher: String, year: String, lang: String, isbn: String = ""): Long =
-        db.books().insert(BookEntity(title = title.ifBlank { "Adsız kitap" }, author = author, publisher = publisher, year = year, language = lang, isbn = isbn))
+    suspend fun createBook(title: String, author: String, publisher: String, year: String, lang: String, isbn: String = "", langAuto: Boolean = true): Long =
+        db.books().insert(BookEntity(title = title.ifBlank { tx("Adsız kitap", "Untitled book") }, author = author, publisher = publisher, year = year, language = if (langAuto) tr.kitapocr.core.Isbn.language(isbn) ?: lang else lang, langAuto = langAuto, isbn = isbn))
 
     /** Kapak fotoğrafını sayfa olarak içe aktarır, kitabın ilk sayfası yapar ve kapak olarak işaretler. */
     suspend fun importCover(bookId: Long, uri: Uri): Long? = withContext(Dispatchers.IO) {

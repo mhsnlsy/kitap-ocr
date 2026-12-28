@@ -1,5 +1,6 @@
 package tr.kitapocr.ui
 
+import tr.kitapocr.tx
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -80,13 +81,13 @@ fun ZoomableImage(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap == null) { Text("Yükleniyor…"); return@BoxWithConstraints }
+        if (bitmap == null) { Text(tx("Yükleniyor…", "Loading…")); return@BoxWithConstraints }
         val density = LocalDensity.current
         val vw = with(density) { maxWidth.toPx() }; val vh = with(density) { maxHeight.toPx() }
         val k = minOf(vw / bitmap.width, vh / bitmap.height)
         val fw = with(density) { (bitmap.width * k).toDp() }; val fh = with(density) { (bitmap.height * k).toDp() }
         Box(Modifier.size(fw, fh).graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }) {
-            Image(bitmap.asImageBitmap(), contentDescription = "Sayfa", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            Image(bitmap.asImageBitmap(), contentDescription = tx("Sayfa", "Page"), modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             if (showBoxes) Canvas(Modifier.fillMaxSize()) {
                 for (w in words) {
                     val low = w.conf < lowConf

@@ -15,7 +15,7 @@ interface NativeNet {
     fun run(kind: Int, input: Long, w: Int, h: Int): Long
     fun lastCount(): Int
 }
-interface NativeTess { fun recognize(rgb: Long, w: Int, h: Int): String? }
+interface NativeTess { fun recognize(lang: String, rgb: Long, w: Int, h: Int): String? }
 
 private class IosNet(private val n: NativeNet) : TextNet {
     override val characters = n.characters(); override val classes = n.classes()
@@ -57,7 +57,7 @@ class IosEngine(net: NativeNet, private val tess: NativeTess) {
         val out = parts.map { p ->
             if (!flatten && !finger) { notes += ""; p } else {
                 val r = PagePrep.clean(p, map ?: paddle.textMap(p, 1600), flatten, finger)
-                notes += if (r.fingerOnText) "Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin." else ""
+                notes += if (r.fingerOnText) "parmak" else "" // metni arayüz dilinde Swift yazar
                 r.image
             }
         }
@@ -66,9 +66,11 @@ class IosEngine(net: NativeNet, private val tess: NativeTess) {
 
     /** [mode]: 0 karma, 1 yalnız Paddle, 2 yalnız Tesseract. */
     @Throws(Throwable::class)
-    fun recognize(img: RasterImage, mode: Int, stripNumbers: Boolean, onProgress: (Float) -> Unit, onWords: (List<WordBox>) -> Unit): OcrPageResult {
+    fun recognize(img: RasterImage, lang: String, mode: Int, stripNumbers: Boolean, onProgress: (Float) -> Unit, onWords: (List<WordBox>) -> Unit): OcrPageResult = BookLang.with(lang) { read(img, mode, stripNumbers, onProgress, onWords) }
+
+    private fun read(img: RasterImage, mode: Int, stripNumbers: Boolean, onProgress: (Float) -> Unit, onWords: (List<WordBox>) -> Unit): OcrPageResult {
         fun t(): OcrPageResult { val t0 = nanoTime()
-            val tsv = img.rgb.usePinned { tess.recognize(it.addressOf(0).rawValue.toLong(), img.width, img.height) } ?: error("Tesseract başlatılamadı")
+            val tsv = img.rgb.usePinned { tess.recognize(BookLang.tesseract(BookLang.current), it.addressOf(0).rawValue.toLong(), img.width, img.height) } ?: error("Tesseract başlatılamadı")
             return TesseractTsv.parse(tsv, img.width, img.height, "Tesseract 5", (nanoTime() - t0) / 1_000_000) }
         val raw = when (mode) {
             1 -> paddle.recognize(img, onProgress, onWords)
@@ -82,8 +84,8 @@ class IosEngine(net: NativeNet, private val tess: NativeTess) {
 
 /** Swift'in kullandığı işlevler. */
 object IosCore {
-    /** Test paketinde sözlük ana pakette değilse yolu. */
-    var lexiconPath: String? = null
+    /** Sözlük dosyalarının (tr_words.txt, en_words.txt) klasörü. */
+    var lexiconDir: String? = null
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     /** RGBA (alfa 255). */
@@ -98,23 +100,26 @@ object IosCore {
     fun duplicateOf(target: DupLinks.Page, all: List<DupLinks.Page>): Long = DupLinks.find(target, all) ?: -1L
     fun thumb(luma: NSData, w: Int, h: Int): FloatArray = FrameDiff.thumbLuma(luma.toBytes(), w, h)
     fun isbn(raw: String): String? = Isbn.normalize(raw)
-    fun lexiconAvailable(): Boolean = Lexicon.available
+    fun lexiconAvailable(lang: String): Boolean = BookLang.with(lang) { Lexicon.available }
+    fun language(isbn: String): String? = Isbn.language(isbn)
+    fun detectLanguage(text: String): String? = BookLang.detect(text)
+    fun majority(current: String, langs: List<String>, words: List<Int>): String = BookLang.majority(current, langs.zip(words))
 
-    fun source(json: String?, text: String, corrected: Boolean, w: Int, h: Int): SourcePage {
+    fun source(lang: String, json: String?, text: String, corrected: Boolean, w: Int, h: Int): SourcePage {
         val words = json?.let { decode(it) }?.words.orEmpty()
-        return SourcePage(words, Dehyphenate.apply(text), w, h, edited = corrected || words.isEmpty())
+        return SourcePage(words, BookLang.with(lang) { Dehyphenate.apply(text) }, w, h, edited = corrected || words.isEmpty())
     }
-    private fun meta(title: String, author: String, publisher: String, year: String, isbn: String) =
-        BookMeta(title, author, publisher, year, "tr", identifier = Isbn.normalize(isbn)?.let { "urn:isbn:$it" } ?: ("urn:uuid:" + randomUuid()))
+    private fun meta(lang: String, title: String, author: String, publisher: String, year: String, isbn: String) =
+        BookMeta(title, author, publisher, year, BookLang.of(lang), identifier = Isbn.normalize(isbn)?.let { "urn:isbn:$it" } ?: ("urn:uuid:" + randomUuid()))
 
     @Throws(Throwable::class)
-    fun epub(title: String, author: String, publisher: String, year: String, isbn: String, pages: List<SourcePage>): NSData {
-        val b = ByteBuf(); EpubWriter.writeText(b, BookCompiler.compile(meta(title, author, publisher, year, isbn), pages)); return b.toByteArray().toData()
+    fun epub(lang: String, title: String, author: String, publisher: String, year: String, isbn: String, pages: List<SourcePage>): NSData {
+        val b = ByteBuf(); EpubWriter.writeText(b, BookCompiler.compile(meta(lang, title, author, publisher, year, isbn), pages)); return b.toByteArray().toData()
     }
     fun pdfWords(words: List<WordBox>, w: Double, h: Double, measure: (String) -> Double): List<PdfWord> =
         PageLayoutText.place(words, w.toFloat(), h.toFloat()) { measure(it).toFloat() }.map { PdfWord(it.text, it.x.toDouble(), it.baseline.toDouble(), it.size.toDouble(), it.scaleX.toDouble()) }
     /** Sayfaların düz metni; üst başlıklar atılmış, sayfa sonu tireleri birleştirilmiş. */
-    fun plainText(texts: List<String>, automatic: List<Boolean>): String =
-        Dehyphenate.joinAcrossPages(RunningHeaders.strip(texts.map { Dehyphenate.apply(it) }, automatic)).joinToString("\n\n")
+    fun plainText(lang: String, texts: List<String>, automatic: List<Boolean>): String =
+        BookLang.with(lang) { Dehyphenate.joinAcrossPages(RunningHeaders.strip(texts.map { Dehyphenate.apply(it) }, automatic)).joinToString("\n\n") }
     fun collect() { @OptIn(kotlin.native.runtime.NativeRuntimeApi::class) kotlin.native.runtime.GC.collect() }
 }

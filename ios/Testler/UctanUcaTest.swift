@@ -12,7 +12,7 @@ final class UctanUcaTest: XCTestCase {
     /// Fotoğraf → düzleştirme/ayırma/parmak → OCR → EPUB ve PDF; Android'dekiyle aynı ölçüt.
     func testFotograftanKitaba() throws {
         Ayarlar.kur(); let k = Kitap(ad: "Deneme Kitabı"); Depo.ortak.ekle(k); defer { Depo.ortak.sil(k.id) }
-        _ = try Motor.ortak.motor(); XCTAssertTrue(IosCore.shared.lexiconAvailable(), "sözlük")
+        _ = try Motor.ortak.motor(); XCTAssertTrue(IosCore.shared.lexiconAvailable(lang: "tr") && IosCore.shared.lexiconAvailable(lang: "en"), "sözlük")
         for a in ["sayfa01", "sayfa02", "kivrik1", "cift1", "parmakyazi"] {
             let ref = try String(contentsOf: yol(a + ".txt"), encoding: .utf8).components(separatedBy: "\n=====\n")
             let s = try XCTUnwrap(Depo.ortak.sayfaEkle(k.id, Data(contentsOf: yol(a + ".jpg")))); let t0 = Date()
@@ -23,9 +23,21 @@ final class UctanUcaTest: XCTestCase {
                 if a == "parmakyazi" { XCTAssertNotNil(p.uyari) } else { XCTAssertNil(p.uyari, a); XCTAssertLessThan(c, 0.012, a); if c > 0.002 { print("METIN", p.metin) } }
             }
         }
-        let b = try XCTUnwrap(Depo.ortak.kitap(k.id)); XCTAssertEqual(b.sayfalar.count, 6)
+        let b = try XCTUnwrap(Depo.ortak.kitap(k.id)); XCTAssertEqual(b.sayfalar.count, 6); XCTAssertEqual(b.kitapDili, "tr")
         let e = try Cikti.epub(b), p = Cikti.pdf(b), m = Cikti.metin(b); XCTAssertGreaterThan(m.count, 2000); XCTAssertEqual(p.prefix(4), Data("%PDF".utf8)); XCTAssertEqual(e.prefix(2), Data("PK".utf8))
         if let y = ProcessInfo.processInfo.environment["CIKTI"] { try e.write(to: URL(fileURLWithPath: y + "/ios.epub")); try p.write(to: URL(fileURLWithPath: y + "/ios.pdf")); try m.write(to: URL(fileURLWithPath: y + "/ios.txt")) }
+    }
+
+    /// Dili "tr" başlayan kitapta İngilizce sayfalar kendiliğinden tanınır, İngilizce okunur ve EPUB İngilizce olur.
+    func testIngilizceKendiliginden() throws {
+        Ayarlar.kur(); var k = Kitap(ad: "The Harbour"); k.dil = "tr"; Depo.ortak.ekle(k); defer { Depo.ortak.sil(k.id) }
+        for a in ["en1", "en2"] {
+            let s = try XCTUnwrap(Depo.ortak.sayfaEkle(k.id, Data(contentsOf: yol(a + ".jpg")))); _ = try oku(k.id, s); let p = try XCTUnwrap(Depo.ortak.sayfa(k.id, s)); XCTAssertEqual(p.dil, "en")
+            func sozcuk(_ x: String) -> [String] { x.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty } }
+            var kalan = sozcuk(p.metin); let eksik = sozcuk(try String(contentsOf: yol(a + ".txt"), encoding: .utf8)).filter { w in if let i = kalan.firstIndex(of: w) { kalan.remove(at: i); return false }; return true }
+            print("SONUC ingilizce \(a) eksik=\(eksik)"); XCTAssertLessThanOrEqual(eksik.count, 1)
+        }
+        let b = try XCTUnwrap(Depo.ortak.kitap(k.id)); XCTAssertEqual(b.kitapDili, "en"); XCTAssertGreaterThan(try Cikti.epub(b).count, 1000)
     }
 
     /// "Hızlı" seçeneği: tek motor da kabul edilir doğrulukta olmalı.

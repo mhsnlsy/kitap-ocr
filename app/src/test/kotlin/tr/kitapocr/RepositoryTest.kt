@@ -147,6 +147,14 @@ class RepositoryTest {
         val ps = m.pages().listByBook(1); assertEquals(listOf(null, 1L, null), ps.map { it.dupOf }); assertTrue(ps.none { it.dupKeep }); assertEquals("duzeltme", ps[0].correctedText); m.close()
     }
 
+    /** Kitabın dili okunan sayfaların çoğunluğunu izler; ISBN ilk tahmindir; elle seçilen dil değişmez. */
+    @Test fun bookLanguageFollowsPages() = runBlocking<Unit> {
+        val en = repo.createBook("Book", "", "", "", "tr", "9780306406157"); assertEquals("en", repo.getBook(en)!!.language)
+        val b = repo.createBook("Kitap", "", "", "", "tr"); suspend fun page(l: String, n: Int) { val id = assertNotNull(repo.importImage(b, Uri.fromFile(jpeg(20, 30)))); repo.mutatePage(id) { it.copy(status = PageStatus.DONE.name, language = l, wordCount = n) }; repo.refreshLanguage(b) }
+        page("tur", 40); assertEquals("tr", repo.getBook(b)!!.language); page("eng", 300); assertEquals("en", repo.getBook(b)!!.language)
+        repo.updateBook(repo.getBook(b)!!.copy(langAuto = false, language = "tr")); page("eng", 300); assertEquals("tr", repo.getBook(b)!!.language)
+    }
+
     @Test fun textEpubHasNoImages() = runBlocking<Unit> {
         add("Metin sunul-"); add("duğunu, gösterir."); val z = java.util.zip.ZipInputStream(export(ExportKind.EPUB_TEXT).inputStream()); val names = ArrayList<String>(); var body = ""
         while (true) { val e = z.nextEntry ?: break; names += e.name; val t = z.readBytes().decodeToString(); if (e.name.endsWith("s0002.xhtml")) body = t }

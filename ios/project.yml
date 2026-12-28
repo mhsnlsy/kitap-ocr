@@ -1,8 +1,8 @@
 name: KitapOCR
-options: { bundleIdPrefix: tr.kitapocr, deploymentTarget: { iOS: "15.0" }, createIntermediateGroups: true }
+options: { bundleIdPrefix: tr.kitapocr, deploymentTarget: { iOS: "15.0" }, createIntermediateGroups: true, developmentLanguage: en }
 settings:
   base:
-    MARKETING_VERSION: "1.7.0"
+    MARKETING_VERSION: "1.8.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     ENABLE_BITCODE: NO
@@ -34,13 +34,14 @@ targets:
       path: Uygulama/Info.plist
       properties:
         CFBundleDisplayName: Papyrio Scan
-        CFBundleDevelopmentRegion: tr
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, tr]
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        NSCameraUsageDescription: Kitap sayfalarını taramak ve ISBN barkodunu okumak için kamera kullanılır. Görüntüler telefonunuzdan çıkmaz.
+        NSCameraUsageDescription: The camera is used to scan book pages and read ISBN barcodes. Images never leave your phone.
         ITSAppUsesNonExemptEncryption: false
         UIFileSharingEnabled: false
   Testler:

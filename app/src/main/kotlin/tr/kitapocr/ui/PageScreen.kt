@@ -1,5 +1,6 @@
 package tr.kitapocr.ui
 
+import tr.kitapocr.tx
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,23 +67,23 @@ fun PageScreen(c: AppContainer, nav: NavController, pageId: Long) {
     val lowCount = words.count { it.conf < low }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Sayfa ${(p?.position ?: 0) + 1}") },
-            navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Geri") } })
+        TopAppBar(title = { Text(tx("Sayfa ${(p?.position ?: 0) + 1}", "Page ${(p?.position ?: 0) + 1}")) },
+            navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tx("Geri", "Back")) } })
     }) { pad ->
         if (p == null) return@Scaffold
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ZoomableImage(bmp, words, showBoxes, low, Modifier.fillMaxWidth().height(380.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Switch(showBoxes, { showBoxes = it }); Text("OCR kutuları (kırmızı: güven < %${(low * 100).toInt()})")
+                Switch(showBoxes, { showBoxes = it }); Text(tx("OCR kutuları (kırmızı: güven < %${(low * 100).toInt()})", "OCR boxes (red: confidence < ${(low * 100).toInt()}%)"))
             }
-            Text("Durum: ${statusLabel(p.status)} · motor: ${p.engine ?: "—"} · ${p.wordCount} kelime · ort. güven %${(p.meanConf * 100).toInt()} · ${p.durationMs} ms · düşük güvenli kelime: $lowCount",
+            Text(tx("Durum: ${statusLabel(p.status)} · motor: ${p.engine ?: "—"} · ${p.wordCount} kelime · ort. güven %${(p.meanConf * 100).toInt()} · ${p.durationMs} ms · düşük güvenli kelime: $lowCount", "Status: ${statusLabel(p.status)} · engine: ${p.engine ?: "—"} · ${p.wordCount} words · avg. confidence ${(p.meanConf * 100).toInt()}% · ${p.durationMs} ms · low-confidence words: $lowCount"),
                 style = MaterialTheme.typography.bodySmall)
-            p.error?.let { Text("Hata: $it", color = MaterialTheme.colorScheme.error) }
+            p.error?.let { Text(tx("Hata: $it", "Error: $it"), color = MaterialTheme.colorScheme.error) }
             p.note?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             progress?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth()) }
             err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-            Text("Bu sayfayı yeniden tanıma motoru", style = MaterialTheme.typography.titleSmall)
+            Text(tx("Bu sayfayı yeniden tanıma motoru", "Engine for reading this page again"), style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 EngineChoice.entries.forEach { e -> FilterChip(engine == e, { engine = e }, label = { Text(e.name.lowercase().replaceFirstChar { it.uppercase() }) }) }
             }
@@ -93,24 +94,24 @@ fun PageScreen(c: AppContainer, nav: NavController, pageId: Long) {
                         val r = c.runner.process(p.id, engine, { progress = it })
                         progress = null
                         c.runner.releaseEngines()
-                        r.exceptionOrNull()?.let { err = "OCR hatası: ${it.message}" }
+                        r.exceptionOrNull()?.let { err = tx("OCR hatası: ${it.message}", "OCR error: ${it.message}") }
                     }
-                }, Modifier.weight(1f), enabled = progress == null) { Text("Bu sayfayı yeniden OCR") }
-                OutlinedButton({ nav.navigate("compare/${p.id}") }, Modifier.weight(1f)) { Text("Motorları karşılaştır") }
+                }, Modifier.weight(1f), enabled = progress == null) { Text(tx("Bu sayfayı yeniden OCR", "Read this page again")) }
+                OutlinedButton({ nav.navigate("compare/${p.id}") }, Modifier.weight(1f)) { Text(tx("Motorları karşılaştır", "Compare engines")) }
             }
 
-            Text("OCR metni (düzenlenebilir)", style = MaterialTheme.typography.titleSmall)
+            Text(tx("OCR metni (düzenlenebilir)", "Page text (editable)"), style = MaterialTheme.typography.titleSmall)
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().height(260.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ scope.launch { c.repo.setCorrected(p.id, text) } },
-                    Modifier.weight(1f), enabled = text != p.effectiveText) { Text("Düzeltmeyi kaydet") }
+                    Modifier.weight(1f), enabled = text != p.effectiveText) { Text(tx("Düzeltmeyi kaydet", "Save correction")) }
                 OutlinedButton({ text = p.ocrText.orEmpty(); scope.launch { c.repo.setCorrected(p.id, null) } },
-                    Modifier.weight(1f), enabled = p.correctedText != null) { Text("Düzeltmeyi geri al") }
+                    Modifier.weight(1f), enabled = p.correctedText != null) { Text(tx("Düzeltmeyi geri al", "Undo correction")) }
             }
-            Text("Elle düzeltmeler yeniden OCR sonrasında da korunur; dışa aktarmada kutular düzeltilmiş metne hizalanır. Orijinal görüntü hiçbir zaman değiştirilmez.",
+            Text(tx("Elle düzeltmeler yeniden OCR sonrasında da korunur; dışa aktarmada kutular düzeltilmiş metne hizalanır. Orijinal görüntü hiçbir zaman değiştirilmez.", "Your corrections are kept even if the page is read again, and are used in exports. The original photo is never changed."),
                 style = MaterialTheme.typography.bodySmall)
             if (lowCount > 0) {
-                Text("Düşük güvenli kelimeler", style = MaterialTheme.typography.titleSmall)
+                Text(tx("Düşük güvenli kelimeler", "Low-confidence words"), style = MaterialTheme.typography.titleSmall)
                 Text(words.filter { it.conf < low }.take(80).joinToString("  ") { "${it.text} (%${(it.conf * 100).toInt()})" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             }
         }

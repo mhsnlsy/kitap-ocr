@@ -33,7 +33,7 @@
 @end
 
 @implementation Tess { void *_h; }
-- (nullable instancetype)initWithData:(NSString *)path { if (!(self = [super init])) return nil; _h = kt_create(path.UTF8String, "tur"); return _h ? self : nil; }
+- (nullable instancetype)initWithData:(NSString *)path lang:(NSString *)lang { if (!(self = [super init])) return nil; _h = kt_create(path.UTF8String, lang.UTF8String); return _h ? self : nil; }
 - (nullable NSString *)recognize:(int64_t)rgb w:(int)w h:(int)h {
   char *r = kt_recognize(_h, reinterpret_cast<const unsigned char *>(rgb), w, h); if (!r) return nil;
   NSString *s = [NSString stringWithUTF8String:r]; free(r); return s;

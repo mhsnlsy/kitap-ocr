@@ -33,6 +33,7 @@ interface PageDao {
     @Query("SELECT * FROM pages WHERE id = :id") suspend fun get(id: Long): PageEntity?
     @Query("SELECT * FROM pages WHERE id = :id") fun observe(id: Long): Flow<PageEntity?>
     @Query("SELECT id, bookId, position, imagePath, status, engine, dupOf, updatedAt, basePath, spreadMode, cleanOff, note FROM pages ORDER BY updatedAt DESC LIMIT :n") fun observeRecent(n: Int): Flow<List<PageLite>>
+    @Query("SELECT language, SUM(wordCount) AS words FROM pages WHERE bookId = :bookId AND status = 'DONE' GROUP BY language") suspend fun languages(bookId: Long): List<LangWords>
     @Query("SELECT bookId, COUNT(*) AS total, SUM(CASE WHEN status = 'DONE' THEN 1 ELSE 0 END) AS done, MAX(updatedAt) AS lastAt FROM pages GROUP BY bookId")
     fun observeStats(): Flow<List<BookStats>>
     @Query("SELECT COALESCE(MAX(position), -1) FROM pages WHERE bookId = :bookId") suspend fun maxPosition(bookId: Long): Int
@@ -49,9 +50,12 @@ interface PageDao {
     @Query("UPDATE pages SET status = 'PENDING', error = NULL WHERE bookId = :bookId AND status != 'DONE'") suspend fun requeueNotDone(bookId: Long)
 }
 
-@Database(entities = [BookEntity::class, PageEntity::class], version = 5, exportSchema = false)
+@Database(entities = [BookEntity::class, PageEntity::class], version = 6, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     companion object {
+        val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) { db.execSQL("ALTER TABLE books ADD COLUMN langAuto INTEGER NOT NULL DEFAULT 1") }
+        }
         val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE pages ADD COLUMN basePath TEXT")
@@ -70,7 +74,7 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("UPDATE pages SET dupOf = NULL WHERE dupOf IS NOT NULL AND dupOf NOT IN (SELECT id FROM pages)")
             }
         }
-        val MIGRATIONS get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        val MIGRATIONS get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
         val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE pages ADD COLUMN dupOf INTEGER")
@@ -85,3 +89,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun books(): BookDao
     abstract fun pages(): PageDao
 }
+
+class LangWords(val language: String, val words: Int)

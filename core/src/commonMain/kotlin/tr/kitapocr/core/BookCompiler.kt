@@ -3,8 +3,9 @@ package tr.kitapocr.core
 /** Derleyici girdisi: bir sayfanın OCR sonucu (elle düzeltildiyse [edited] ve düzeltilmiş [text]). */
 class SourcePage(val words: List<WordBox>, val text: String, val widthPx: Int, val heightPx: Int, val edited: Boolean = false)
 
-enum class SectionKind(val epubType: String, val label: String) {
-    TITLE("titlepage", "İç kapak"), COLOPHON("copyright-page", "Künye"), TOC("toc", "İçindekiler"), BODY("chapter", "Metin"),
+enum class SectionKind(val epubType: String, private val tr: String, private val en: String) {
+    TITLE("titlepage", "İç kapak", "Title page"), COLOPHON("copyright-page", "Künye", "Copyright"), TOC("toc", "İçindekiler", "Contents"), BODY("chapter", "Metin", "Text");
+    val label: String get() = BookLang.t(tr, en)
 }
 
 /** Akış öğeleri. [Piece.page] > 0: o taranmış sayfa bu parçadan önce başlar. */
@@ -117,32 +118,46 @@ object BookCompiler {
         drop()
         return Toc(heading, entries, if (rows.isEmpty()) 0f else numbered.toFloat() / rows.size)
     }
-    private fun isTocTitle(f: String) = similar(f, "icindekiler") || f == "icerik" || f == "contents"
+    private fun isTocTitle(f: String) = similar(f, "icindekiler") || f == "icerik" || f == "contents" || f == "table of contents"
 
     // ------------------------------------------------------------------ sınıflandırma
-    private val named = mapOf("onsoz" to "preface", "on soz" to "preface", "sunus" to "foreword", "takdim" to "foreword", "tesekkur" to "acknowledgments", "giris" to "introduction",
+    private val namedEn = mapOf("preface" to "preface", "foreword" to "foreword", "acknowledgments" to "acknowledgments", "acknowledgements" to "acknowledgments", "introduction" to "introduction",
+        "prologue" to "prologue", "epilogue" to "epilogue", "abbreviations" to "chapter", "list of abbreviations" to "chapter", "list of illustrations" to "chapter", "bibliography" to "bibliography", "references" to "bibliography", "works cited" to "bibliography",
+        "further reading" to "bibliography", "index" to "index", "conclusion" to "conclusion", "conclusions" to "conclusion", "afterword" to "afterword", "appendix" to "appendix", "appendices" to "appendix",
+        "notes" to "endnotes", "endnotes" to "endnotes", "chronology" to "appendix", "glossary" to "glossary", "about the author" to "chapter")
+    private val namedTr = mapOf("onsoz" to "preface", "on soz" to "preface", "sunus" to "foreword", "takdim" to "foreword", "tesekkur" to "acknowledgments", "giris" to "introduction",
         "baslarken" to "introduction", "kisaltmalar" to "chapter", "kaynakca" to "bibliography", "kaynaklar" to "bibliography", "bibliyografya" to "bibliography", "dizin" to "index",
         "indeks" to "index", "sonuc" to "conclusion", "sonsoz" to "afterword", "ekler" to "appendix", "notlar" to "endnotes", "kronoloji" to "appendix", "sozluk" to "glossary")
-    private val chapter = Regex("^(?:(?:birinci|ikinci|ucuncu|dorduncu|besinci|altinci|yedinci|sekizinci|dokuzuncu|on(?: \\w+)?|onuncu|son|[0-9]{1,2}|[ivxl]{1,6}) (?:bolum|kisim|kitap)|(?:bolum|kisim) (?:[0-9]{1,2}|[ivxl]{1,6}))(?: .*)?$")
+    private val named get() = if (BookLang.en) namedEn else namedTr
+    private const val EN_NUM = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty(?: \\w+)?|thirty(?: \\w+)?"
+    // "part I played" gibi cümle başı bölüm sayılmaz: tek "i" ancak satır sonunda numaradır
+    private val chapterEn = Regex("^(?:chapter|part|book|section) (?:(?:$EN_NUM|[0-9]{1,2}|[ivxl]{2,6}|v|x)(?: .*)?|i)$")
+    private val chapter get() = if (BookLang.en) chapterEn else chapterTr
+    private val chapterTr = Regex("^(?:(?:birinci|ikinci|ucuncu|dorduncu|besinci|altinci|yedinci|sekizinci|dokuzuncu|on(?: \\w+)?|onuncu|son|[0-9]{1,2}|[ivxl]{1,6}) (?:bolum|kisim|kitap)|(?:bolum|kisim) (?:[0-9]{1,2}|[ivxl]{1,6}))(?: .*)?$")
 
     private fun namedType(f: String): String? {
         if (f.split(' ').size > 5) return null
         named.entries.firstOrNull { (k, _) -> similar(f, k) }?.let { return it.value }
         val bare = f.replace(Regex("^[0-9ivxl]{1,4} "), "")
-        return named.entries.firstOrNull { (k, _) -> similar(bare, k) || bare.startsWith("$k ve ") || bare.endsWith(" ${k}u") && k == "onsoz" || bare.endsWith(" $k") && k == "onsoz" }?.value
+        return named.entries.firstOrNull { (k, _) -> similar(bare, k) || bare.startsWith("$k ve ") || BookLang.en && (bare.startsWith("$k and ") || k == "preface" && bare.startsWith("preface to ")) || bare.endsWith(" ${k}u") && k == "onsoz" || bare.endsWith(" $k") && k == "onsoz" }?.value
     }
 
     private val colophonSigns = listOf("isbn", "sertifika", "yayin no", "baski", "basim", "yayin yonetmeni", "editor", "kapak tasarim", "matbaa", "tum haklari", "yayin haklari", "telif", "copyright",
         "www", "faks", "e posta", "redaksiyon", "duzelti", "dizgi", "cilt", "ozgun adi", "ceviren", "yayinlari", "yayinevi", "grafik uygulama", "sayfa duzeni", "genel yayin")
+    private val colophonEn = listOf("isbn", "all rights reserved", "first published", "published by", "printed in", "printed and bound", "library of congress", "british library", "cataloguing", "cataloging", "copyright", "edition", "no part of this",
+        "reproduced", "permission", "typeset", "cover design", "cover image", "www", "publisher", "university press", "reprinted", "paperback", "hardback", "translated by")
     private val labels = mapOf("onsoz" to "Önsöz", "sunus" to "Sunuş", "takdim" to "Takdim", "tesekkur" to "Teşekkür", "giris" to "Giriş", "baslarken" to "Başlarken", "kisaltmalar" to "Kısaltmalar",
         "kaynakca" to "Kaynakça", "kaynaklar" to "Kaynaklar", "bibliyografya" to "Bibliyografya", "dizin" to "Dizin", "indeks" to "İndeks", "sonuc" to "Sonuç", "sonsoz" to "Sonsöz", "ekler" to "Ekler", "notlar" to "Notlar", "kronoloji" to "Kronoloji", "sozluk" to "Sözlük")
     /** Tek sözcüklük bilinen başlıklar düzgün yazımıyla verilir ("ÖnsÖz" → "Önsöz"). */
-    private fun label(raw: String): String { val f = fold(raw); return labels.entries.firstOrNull { similar(f, it.key) }?.value ?: raw.trim() }
+    private fun label(raw: String): String { val f = fold(raw); if (BookLang.en) return namedEn.keys.firstOrNull { similar(f, it) }?.replaceFirstChar { it.uppercase() } ?: raw.trim(); return labels.entries.firstOrNull { similar(f, it.key) }?.value ?: raw.trim() }
 
-    private fun colophonScore(t: String): Int { val f = " " + fold(t) + " "; return colophonSigns.count { " $it" in f } + (if ('©' in t) 2 else 0) + (if (Isbn.normalize(t) != null) 2 else 0) }
+    private fun colophonScore(t: String): Int { val f = " " + fold(t) + " "; return (if (BookLang.en) colophonEn else colophonSigns).count { " $it" in f } + (if ('©' in t) 2 else 0) + (if (Isbn.normalize(t) != null) 2 else 0) }
 
     // ------------------------------------------------------------------ derleme
-    fun compile(meta: BookMeta, pages: List<SourcePage>): CompiledBook {
+    /** Bölüm adları ve kurallar kitabın diline ([BookMeta.language]) göre seçilir. */
+    fun compile(meta: BookMeta, pages: List<SourcePage>): CompiledBook = BookLang.with(meta.language) { build(meta, pages) }
+
+    private fun build(meta: BookMeta, pages: List<SourcePage>): CompiledBook {
         val raw = pages.map { lines(it) }
         val kinds = arrayOfNulls<SectionKind>(pages.size); val tocs = arrayOfNulls<Toc>(pages.size)
         val frontEnd = maxOf(16, pages.size / 8)
@@ -192,7 +207,7 @@ object BookCompiler {
                     raw[i].groupBy { it.block }.values.forEachIndexed { k, g -> s.blocks += Block.Lines(Dehyphenate.apply(g.joinToString("\n") { it.text }).lines(), if (k == 0) n else 0) }
                 }
                 SectionKind.TOC -> {
-                    val s = sections.lastOrNull()?.takeIf { it.kind == SectionKind.TOC } ?: sec(SectionKind.TOC, SectionKind.TOC.label).also { it.blocks += Block.Heading("İçindekiler", 1, n) }
+                    val s = sections.lastOrNull()?.takeIf { it.kind == SectionKind.TOC } ?: sec(SectionKind.TOC, SectionKind.TOC.label).also { it.blocks += Block.Heading(SectionKind.TOC.label, 1, n) }
                     s.blocks += tocs[i]!!.entries
                 }
                 SectionKind.BODY -> {
@@ -202,13 +217,13 @@ object BookCompiler {
                     var k = headingAt(ls, titles, used, pages[i].edited)
                     if (k != null) {
                         used += fold(k.first); sec(SectionKind.BODY, k.first, k.third).blocks += Block.Heading(k.first, 1, n)
-                    } else { if (sections.lastOrNull()?.kind != SectionKind.BODY) sec(SectionKind.BODY, "Metin"); k = Triple("", 0, "") }
+                    } else { if (sections.lastOrNull()?.kind != SectionKind.BODY) sec(SectionKind.BODY, SectionKind.BODY.label); k = Triple("", 0, "") }
                     addBody(sections.last(), ls.drop(k.second), if (k.second > 0) 0 else n, titles, used, bookWidth)
                 }
             }
         }
         // ilk gövde bölümünün başlığı yoksa kitabın adını taşısın
-        sections.filter { it.kind == SectionKind.BODY && it.title == "Metin" }.forEach { it.title = meta.title.ifBlank { "Metin" } }
+        sections.filter { it.kind == SectionKind.BODY && it.title == SectionKind.BODY.label }.forEach { it.title = meta.title.ifBlank { SectionKind.BODY.label } }
         val notes = foot.finish()
         if (sections.none { it.kind == SectionKind.TITLE }) titleFromMeta(meta)?.let { sections.add(0, it) }
         linkToc(entries, sections, pages.size)
@@ -219,7 +234,7 @@ object BookCompiler {
         return CompiledBook(m, sections, pages.size, notes)
     }
 
-    private fun unnamed(t: String) = t.isBlank() || t == "Adsız kitap" || t == "Yeni kitap"
+    private fun unnamed(t: String) = t.isBlank() || t in setOf("Adsız kitap", "Yeni kitap", "Untitled book", "New book")
 
     /** Taramada iç kapak yoksa Künye'deki bilgilerden üretilir; kitap her zaman iç kapakla başlar. */
     private fun titleFromMeta(m: BookMeta): Section? {

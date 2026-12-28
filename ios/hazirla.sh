@@ -11,7 +11,8 @@ get https://files.pythonhosted.org/packages/95/6b/9867b4316ef83931a631470c9a7914
 unzip -p "$D/indir/rapidocr.whl" rapidocr/models/PP-OCRv6_det_small.onnx > "$D/Modeller/paddle_det.onnx"
 unzip -p "$D/indir/rapidocr.whl" rapidocr/models/PP-OCRv6_rec_small.onnx > "$D/Modeller/paddle_rec.onnx"
 get https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/tur.traineddata "$D/Modeller/tessdata/tur.traineddata" e0c3338dc17503dc7d335a507c9ae01b2b46cfd07561171e1e1ac55d85e8e438
-gunzip -c "$ROOT/core/src/jvmMain/resources/tr_words.txt.gz" > "$D/Modeller/tr_words.txt"
+get https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/eng.traineddata "$D/Modeller/tessdata/eng.traineddata" 8280aed0782fe27257a68ea10fe7ef324ca0f8d85bd2fd145d1c2b560bcb66ba
+for l in tr en; do gunzip -c "$ROOT/core/src/jvmMain/resources/${l}_words.txt.gz" > "$D/Modeller/${l}_words.txt"; done
 N="$D/native"; if [ ! -d "$N/tesseract-5.5.0" ]; then mkdir -p "$N"
   get http://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/tesseract_5.5.0.orig.tar.gz "$D/indir/tess.tgz" f2fb34ca035b6d087a42875a35a7a5c4155fa9979c6132365b1e5a28ebc3fc11
   get http://archive.ubuntu.com/ubuntu/pool/universe/l/leptonlib/leptonlib_1.84.1.orig.tar.gz "$D/indir/lept.tgz" 2b3e1254b1cca381e77c819b59ca99774ff43530209b9aeb511e1d46588a64f6
