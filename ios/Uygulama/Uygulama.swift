@@ -56,6 +56,8 @@ struct Kitaplik: View {
     @State private var yeni = false
     @State private var ayar = false
     @State private var ac: UUID?
+    @State private var belge: UUID?
+    @State private var belgeTara = false
     var body: some View {
         ZStack {
             Renk.zemin.ignoresSafeArea()
@@ -69,6 +71,7 @@ struct Kitaplik: View {
                 }.padding(32)
             } else {
                 List {
+                    Button { belgeAc() } label: { Label(tx("Tek sayfa tara", "Scan a single page"), systemImage: "doc.viewfinder").font(.body.weight(.medium)).foregroundColor(Renk.vurgu).frame(maxWidth: .infinity, minHeight: 34) }.listRowBackground(Renk.kart)
                     ForEach(depo.kitaplar) { k in
                         NavigationLink(tag: k.id, selection: $ac) { KitapGorunumu(id: k.id) } label: { satir(k) }.listRowBackground(Renk.kart)
                     }
@@ -78,17 +81,22 @@ struct Kitaplik: View {
         .navigationTitle(tx("Kitaplarım", "My books"))
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) { Button { ayar = true } label: { Image(systemName: "gearshape") }.accessibilityLabel(tx("Ayarlar", "Settings")) }
-            ToolbarItem(placement: .navigationBarTrailing) { Button { belgeAc() } label: { Image(systemName: "doc.viewfinder") }.accessibilityLabel(tx("Tek sayfa tara", "Scan a single page")) }
             ToolbarItem(placement: .navigationBarTrailing) { Button { yeni = true } label: { Image(systemName: "plus") }.accessibilityLabel(tx("Kitap ekle", "Add book")) }
         }
         .sheet(isPresented: $yeni) { Kunye(kitap: nil) { ac = $0 } }
         .sheet(isPresented: $ayar) { AyarGorunumu() }
+        .fullScreenCover(isPresented: $belgeTara, onDismiss: belgeBitti) { if let b = belge { TaramaGorunumu(kitap: b) } }
     }
-    /// Yeni belge açar; belge sayfası kamerayı kendisi başlatır.
+    /// Tarama bitince belge açılır; hiç sayfa çekilmediyse boş belge kalmaz.
+    private func belgeBitti() {
+        guard let b = belge else { return }; belge = nil
+        if depo.kitap(b)?.sayfalar.isEmpty ?? true { depo.sil(b) } else { Motor.ortak.baslat(b); ac = b }
+    }
+    /// Yeni belge için kamerayı açar.
     private func belgeAc() {
         let f = DateFormatter(); f.dateStyle = .short; f.timeStyle = .short
         var k = Kitap(ad: tx("Belge", "Document") + " " + f.string(from: Date())); k.belge = true; k.dil = Dil.telefon; depo.ekle(k)
-        DispatchQueue.main.async { ac = k.id }
+        belge = k.id; belgeTara = true
     }
     private func satir(_ k: Kitap) -> some View {
         HStack(spacing: 14) {

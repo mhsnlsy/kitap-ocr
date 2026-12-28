@@ -33,7 +33,6 @@ struct KitapGorunumu: View {
     @State private var mesgul: String?
     @State private var hata: String?
     @State private var bilgi: String?
-    @State private var acildi = false
     @State private var kirp: Sayfa?
     private let izgara = [GridItem(.adaptive(minimum: 100), spacing: 12)]
 
@@ -47,9 +46,8 @@ struct KitapGorunumu: View {
                 Button { depo.degistir(id) { for i in $0.sayfalar.indices { $0.sayfalar[i].durum = .bekliyor } }; motor.baslat(id) } label: { Label(tx("Tümünü yeniden oku", "Read all again"), systemImage: "arrow.clockwise") }
                 Button(role: .destructive) { silSor = true } label: { Label(tx("Kitabı sil", "Delete book"), systemImage: "trash") }
             } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(tx("Kitap işlemleri", "Book actions")) } }
-            .fullScreenCover(isPresented: $tara, onDismiss: { if let k = depo.kitap(id), k.belgeMi, k.sayfalar.isEmpty { geri(); depo.sil(id) } else { motor.baslat(id) } }) { TaramaGorunumu(kitap: id) }
+            .fullScreenCover(isPresented: $tara, onDismiss: { motor.baslat(id) }) { TaramaGorunumu(kitap: id) }
             .fullScreenCover(item: $kirp) { KirpmaGorunumu(kitap: id, sayfa: $0.id) }
-            .onAppear { if !acildi { acildi = true; if let k = depo.kitap(id), k.belgeMi, k.sayfalar.isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { tara = true } } } }
             .sheet(isPresented: $kunye) { Kunye(kitap: depo.kitap(id)) }
             .sheet(isPresented: $foto) { FotoSecici { ekle($0) } }
             .sheet(item: $paylas) { PaylasPenceresi(urls: $0.urls, ac: $0.ac) }
@@ -63,13 +61,14 @@ struct KitapGorunumu: View {
             VStack(alignment: .leading, spacing: 14) {
                 let kunyeYazi = [k.yazar, k.yayinevi, k.yil].filter { !$0.isEmpty }.joined(separator: ", ")
                 if !kunyeYazi.isEmpty { Text(kunyeYazi).font(.subheadline).foregroundColor(.secondary) }
-                Button { tara = true } label: { Label(tx("Sayfa tara", "Scan pages"), systemImage: "camera.viewfinder").font(.headline).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
+                if !(k.belgeMi && k.tamam > 0) { Button { tara = true } label: { Label(tx("Sayfa tara", "Scan pages"), systemImage: "camera.viewfinder").font(.headline).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent) }
                 if k.belgeMi && k.tamam > 0 {
-                    Button { uret(k, ac: false) { [try Cikti.dosyaYaz($0, "pdf", Cikti.gorselPdf($0))] } } label: { Label(tx("PDF olarak paylaş", "Share as PDF"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered).disabled(mesgul != nil)
+                    Button { uret(k, ac: false) { [try Cikti.dosyaYaz($0, "pdf", Cikti.gorselPdf($0))] } } label: { Label(tx("PDF olarak paylaş", "Share as PDF"), systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent).disabled(mesgul != nil)
                     HStack(spacing: 10) {
                         Button { gorselKaydet(k, Cikti.sayfalar(k)) } label: { Label(tx("Görsel kaydet", "Save image"), systemImage: "photo").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
                         Button { UIPasteboard.general.string = Cikti.sayfalar(k).map { $0.gecerliMetin }.joined(separator: "\n\n"); bilgi = tx("Metin kopyalandı", "Text copied") } label: { Label(tx("Metni kopyala", "Copy text"), systemImage: "doc.on.doc").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
                     }
+                    Button { tara = true } label: { Label(tx("Sayfa ekle", "Add a page"), systemImage: "camera.viewfinder").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
                     if let b = bilgi { Text(b).font(.footnote).foregroundColor(.secondary) }
                 }
                 if k.tamam > 0 && !k.belgeMi {
