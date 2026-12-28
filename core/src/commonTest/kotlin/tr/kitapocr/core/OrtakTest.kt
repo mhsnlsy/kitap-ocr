@@ -76,7 +76,8 @@ class OrtakTest {
         assertEquals("en", BookLang.detect("In the winter of 1919 the daily life of the port changed beyond recognition and passengers were searched without explanation by the guards."))
         assertEquals("tr", BookLang.detect("Limana giren her geminin yükü ayrıntılı olarak kayda geçiriliyordu ve bu kayıtlar daha sonra bir depoda saklandı; ancak çok azı bugüne kadar geldi, çünkü bir yangın çıktı."))
         assertEquals(null, BookLang.detect("The end of it")); assertEquals("tr", BookLang.current)
-        assertEquals("en", BookLang.majority("tr", listOf("tur" to 50, "eng" to 300))); assertEquals("tr", BookLang.majority("tr", emptyList()))
+        assertEquals("en", BookLang.majority("tr", listOf("tur" to 50, "eng" to 300))); assertEquals("tr", BookLang.majority("tr", emptyList())); assertEquals("tr", BookLang.majority("en", listOf("tur" to 50, "eng" to 9)))
+        for ((k, v) in listOf("tur" to "tr", "tr-TR" to "tr", "eng" to "en", "en" to "en", "de" to "en", "" to "tr")) assertEquals(v, BookLang.of(k), k)
         assertEquals("en", Isbn.language("978-0-306-40615-7")); assertEquals("tr", Isbn.language("978-975-08-0294-2"))
     }
 }

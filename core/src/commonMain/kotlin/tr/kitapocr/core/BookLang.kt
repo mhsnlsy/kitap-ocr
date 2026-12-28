@@ -10,7 +10,7 @@ object BookLang {
     val en: Boolean get() = current == EN
 
     /** Desteklenmeyen dil kodu İngilizce sayılır (Latin harfli genel kurallar). */
-    fun of(code: String?): String = if (code.isNullOrBlank() || code.lowercase().startsWith("tr")) TR else EN
+    fun of(code: String?): String = if (code.isNullOrBlank() || code.lowercase().let { it.startsWith("tr") || it.startsWith("tur") }) TR else EN
     fun tesseract(code: String?): String = if (of(code) == TR) "tur" else "eng"
 
     fun <T> with(code: String?, block: () -> T): T { val old = langSlot(); setLangSlot(of(code)); try { return block() } finally { setLangSlot(old) } }
