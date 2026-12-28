@@ -231,7 +231,7 @@ class Dewarp private constructor(
         private const val K = 11 // x boyunca düğüm sayısı
         private const val J = 3 // t'nin 0., 1., 2. kuvvetleri
 
-        private fun cubic(t: Float, w: FloatArray) {
+        internal fun cubic(t: Float, w: FloatArray) {
             w[0] = ((-0.5f * t + 1f) * t - 0.5f) * t; w[1] = (1.5f * t - 2.5f) * t * t + 1f; w[2] = ((-1.5f * t + 2f) * t + 0.5f) * t; w[3] = (0.5f * t - 0.5f) * t * t
         }
 
