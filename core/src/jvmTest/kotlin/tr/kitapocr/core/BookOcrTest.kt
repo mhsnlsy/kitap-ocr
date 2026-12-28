@@ -73,6 +73,17 @@ class BookCompilerTest {
         assertEquals(listOf("Bu kitap uzun yılların, emeğidir."), b.sections[3].blocks.filterIsInstance<Block.Para>().map { it.text })
         assertTrue(b.sections[4].blocks.any { it is Block.Heading && it.text == "Limanlar" && it.level == 2 })
     }
+    /** Kıvrık sayfa: kenar aşağı doğru kayar ve motor her satırı ayrı blok sayar; paragraf bölünmez, ortalanmış ara başlık başlık olur. */
+    @Test fun curvedPageKeepsParagraphsAndHeadings() {
+        fun ln(t: String, x: Float, y: Float, x1: Float, id: Int): List<WordBox> { val ws = t.split(' '); val w = (x1 - x) / ws.size; return ws.mapIndexed { i, a -> WordBox(a, x + i * w, y, w * .9f, .016f, .9f, id, id) } }
+        val full = listOf("Pour off the liquid in the pan and keep it warm.", "From the liquid skim off all of the fat and return", "it to the pan with flour and then add the stock.", "Cook for five minutes and season with salt and then", "strain it through a very fine sieve before serving it.")
+        var y = .1f; var id = 0; val ws = ArrayList<WordBox>()
+        for (h in listOf("Plain Gravy", "Braised Chicken")) { ws += ln(h, .46f, y, .63f, id++); y += .05f
+            for ((i, t) in full.withIndex()) { val l = .24f - y * .05f; ws += ln(t, if (i == 0) l + .03f else l, y, .85f - y * .02f, id++); y += .03f }; y += .02f }
+        val b = BookCompiler.compile(BookMeta("Cook Book", language = "en"), listOf(SourcePage(ws, ws.toPlainText(), 1000, 1500)))
+        val x = b.sections.last().blocks; assertEquals(listOf("Plain Gravy", "Braised Chicken"), x.filterIsInstance<Block.Heading>().filter { it.level == 2 }.map { it.text })
+        assertEquals(listOf(full.joinToString(" "), full.joinToString(" ")), x.filterIsInstance<Block.Para>().map { it.text }.filter { it.isNotBlank() })
+    }
     @Test fun titlePageIsAlwaysPresent() {
         val b = BookCompiler.compile(meta, listOf(txt("Düz metin burada başlar ve bir süre devam eder. ".repeat(12))))
         assertEquals(SectionKind.TITLE, b.sections[0].kind); assertEquals("İşgal Yıllarında İstanbul", b.sections[1].title)

@@ -308,19 +308,37 @@ object BookCompiler {
         val groups = ArrayList<MutableList<Line>>()
         val left = ls.minOfOrNull { it.x0 } ?: 0f; val right = ls.maxOfOrNull { it.x1 } ?: 0f; val width = maxOf(right - left, bookWidth)
         /** Motor aynı bloğa koysa da yeni paragraf: önceki satır kısa bitmiş (liste, paragraf sonu) ya da bu satır içeriden başlıyor. */
+        // Kıvrık ya da eğik sayfada kenarlar yukarıdan aşağıya kayar: kenar, çevredeki satırlardan ölçülür
+        val at = HashMap<Line, Int>().also { m -> ls.forEachIndexed { i, l -> m[l] = i } }
+        fun near(l: Line) = at.getValue(l).let { ls.subList(maxOf(0, it - 5), minOf(ls.size, it + 6)) }
+        fun leftAt(l: Line) = near(l).minOf { it.x0 }.coerceAtMost(left + .07f)
+        fun rightAt(l: Line) = near(l).maxOf { it.x1 }.coerceAtLeast(right - .07f)
+        val steps = ls.zipWithNext { a, b -> b.y0 - a.y0 }.filter { it > .004f }.sorted(); val pitch = if (steps.isEmpty()) 0f else steps[steps.size / 2]
+        /** Motor aynı paragrafı satır satır bloklara bölmüş: önceki satır sağ kenara kadar dolu, bu satır sol kenardan başlıyor ve aralık olağan. */
+        fun continues(p: Line, l: Line) = width >= .3f && pitch > 0f && l.y0 - p.y0 in pitch * .5f..pitch * 1.4f && p.x1 >= maxOf(rightAt(p), leftAt(p) + .93f * width) - .035f && l.x0 <= leftAt(l) + .015f && p.x0 <= leftAt(p) + .15f * width
+        /** Ortalanmış, tek satırlık ara başlık ("Braised Chicken"). */
+        fun centred(l: Line): Boolean {
+            if (width < .3f || l.x1 <= l.x0) return false
+            val a = l.x0 - leftAt(l); val b = rightAt(l) - l.x1; val t = Footnotes.plain(l.text).trim()
+            return a > .12f * width && b > .12f * width && kotlin.math.abs(a - b) < .1f * width && t.first().isUpperCase() && t.last().let { it.isLetter() || it == ')' } && t.count { it.isLetter() } >= 3 &&
+                t.split(' ').size <= 8 && !Regex("^(sekil|harita|resim|tablo|fotograf|figure|fig|map|table|plate|illustration)( .*)?$").matches(fold(t))
+        }
         fun breaks(p: Line, l: Line): Boolean {
             if (width < .3f) return false
             val c = l.text.first { !it.isWhitespace() }; val fresh = c.isUpperCase() || c.isDigit() || c in "“\"«—–-•*"
-            val shortEnd = p.x1 < left + .9f * width; val indent = l.x0 - left
+            val shortEnd = p.x1 < leftAt(p) + .9f * width; val indent = l.x0 - leftAt(l)
             return fresh && (shortEnd || indent in .022f..(.15f) && Footnotes.plain(p.text).last() in ENDS && l.x0 - p.x0 > .015f)
         }
-        for (l in ls) if (groups.isNotEmpty() && groups.last().last().let { it.block == l.block && !breaks(it, l) }) groups.last().add(l) else groups.add(mutableListOf(l))
+        for (l in ls) if (groups.isNotEmpty() && groups.last().last().let { (it.block == l.block || continues(it, l)) && !centred(it) && !centred(l) && !breaks(it, l) }) groups.last().add(l) else groups.add(mutableListOf(l))
         var page = firstPage
         if (groups.isEmpty()) { if (page > 0) s.blocks += Block.Para(mutableListOf(Block.Piece(page, ""))); return }
-        for (g in groups) {
+        for ((gi, g) in groups.withIndex()) {
             val f = fold(g.joinToString(" ") { it.text })
             if (g.size <= 2 && f.length >= 3 && f !in used && titles.any { similar(it, f) }) {
                 used += f; s.blocks += Block.Heading(g.joinToString(" ") { it.text }, 2, page); page = 0; continue
+            }
+            if (g.size == 1 && centred(g[0]) && gi < groups.lastIndex && !centred(groups[gi + 1][0]) && (gi == 0 || !centred(groups[gi - 1].last())) && groups[gi + 1].joinToString(" ") { it.text }.length > 40) {
+                s.blocks += Block.Heading(g[0].text, 2, page); page = 0; continue
             }
             val txt = Dehyphenate.apply(g.joinToString("\n") { it.text }).replace(Regex("\\s*\n\\s*"), " ").trim()
             val prev = s.blocks.lastOrNull() as? Block.Para; val pt = prev?.pieces?.lastOrNull()?.text.orEmpty()
