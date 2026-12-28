@@ -76,7 +76,7 @@ fun PageScreen(c: AppContainer, nav: NavController, pageId: Long) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(showBoxes, { showBoxes = it }); Text(tx("OCR kutuları (kırmızı: güven < %${(low * 100).toInt()})", "OCR boxes (red: confidence < ${(low * 100).toInt()}%)"))
             }
-            Text(tx("Durum: ${statusLabel(p.status)} · motor: ${p.engine ?: "—"} · ${p.wordCount} kelime · ort. güven %${(p.meanConf * 100).toInt()} · ${p.durationMs} ms · düşük güvenli kelime: $lowCount", "Status: ${statusLabel(p.status)} · engine: ${p.engine ?: "—"} · ${p.wordCount} words · avg. confidence ${(p.meanConf * 100).toInt()}% · ${p.durationMs} ms · low-confidence words: $lowCount"),
+            Text(tx("Durum: ${statusLabel(p.status)} · motor: ${engineLabel(p.engine)} · ${p.wordCount} kelime · ort. güven %${(p.meanConf * 100).toInt()} · ${p.durationMs} ms · düşük güvenli kelime: $lowCount", "Status: ${statusLabel(p.status)} · engine: ${engineLabel(p.engine)} · ${p.wordCount} words · avg. confidence ${(p.meanConf * 100).toInt()}% · ${p.durationMs} ms · low-confidence words: $lowCount"),
                 style = MaterialTheme.typography.bodySmall)
             p.error?.let { Text(tx("Hata: $it", "Error: $it"), color = MaterialTheme.colorScheme.error) }
             p.note?.let { Text(it, color = MaterialTheme.colorScheme.error) }

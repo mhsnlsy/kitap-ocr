@@ -105,7 +105,7 @@ fun LibraryScreen(c: AppContainer, nav: NavController) {
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text(tx("$title · Sayfa ${p.position + 1}", "$title · Page ${p.position + 1}"), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${statusLabel(p.status)} · ${p.engine ?: "—"} · ${formatDate(p.updatedAt)}", style = MaterialTheme.typography.bodySmall)
+                                Text("${statusLabel(p.status)} · ${engineLabel(p.engine)} · ${formatDate(p.updatedAt)}", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }

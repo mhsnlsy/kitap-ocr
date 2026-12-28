@@ -99,3 +99,6 @@ fun ZoomableImage(
         }
     }
 }
+
+/** Motor adı veritabanında Türkçe saklanır; arayüz dilinde gösterilir. */
+fun engineLabel(e: String?): String = e?.replace("Karma", tx("Karma", "Hybrid")) ?: "—"
