@@ -138,7 +138,9 @@ h1 + p, h2 + p { text-indent: 0; }
 .toc a { text-decoration: none; color: inherit; }
 a.ref { text-decoration: none; }
 sup { font-size: 0.7em; line-height: 0; }
-.notes p { text-indent: 0; text-align: left; margin: 0 0 0.6em; font-size: 0.92em; }
+.note { margin: 0 0 0.5em; font-size: 0.88em; }
+.note p { text-indent: 0; text-align: left; margin: 0; }
+.note.first { margin-top: 2em; padding-top: 0.7em; border-top: 1px solid currentColor; }
 """.trimStart()
 
     /** Yalnızca metinden oluşan, yeniden akışlı EPUB 3; bölümleri [BookCompiler] belirler. */
@@ -157,12 +159,15 @@ sup { font-size: 0.7em; line-height: 0; }
             parts += Part(s, cur, first)
         }
         fun name(i: Int) = "s%04d.xhtml".fmt(i + 1)
-        val notes = book.notes.associateBy { it.id }; val refFile = HashMap<Int, String>()
-        /** Metni kaçışlar; dipnot işaretlerini kitabın sonundaki nota giden bağlantıya çevirir. */
-        fun rich(t: String, file: String): String {
+        val notes = book.notes.associateBy { it.id }; val here = LinkedHashSet<Int>()
+        /**
+         * Metni kaçışlar; dipnot işaretlerini bağlantıya çevirir. KURAL: not metni hep aynı dosyada durur, iki yönlü bağlanır ve
+         * footnote olarak işaretlenir; Kindle, Apple Books ve Papyrio notu ancak böyle okunan sayfada pencere olarak açar.
+         */
+        fun rich(t: String): String {
             val e = xmlEscape(t); if (e.none(Footnotes::isMark)) return e
             return buildString { for (c in e) if (!Footnotes.isMark(c)) append(c) else notes[Footnotes.idOf(c)]?.let { n ->
-                refFile[n.id] = file; append("<a class=\"ref\" epub:type=\"noteref\" role=\"doc-noteref\" id=\"r${n.id}\" href=\"notlar.xhtml#n${n.id}\"><sup>${xmlEscape(n.label)}</sup></a>") } }
+                here += n.id; append("<a class=\"ref\" epub:type=\"noteref\" role=\"doc-noteref\" id=\"r${n.id}\" href=\"#n${n.id}\"><sup>${xmlEscape(n.label)}</sup></a>") } }
         }
         val pageFile = HashMap<Int, String>()
         parts.forEachIndexed { i, p -> for (b in p.blocks) when (b) {
@@ -194,9 +199,9 @@ $body</body></html>
             val type = if (s.kind == SectionKind.TOC) "" else " epub:type=\"${s.epubType}\""
             b.append("<section$type$cls>\n")
             for (x in part.blocks) when (x) {
-                is Block.Heading -> { val id = "h${++hId}"; b.append("<h${x.level} id=\"$id\">").append(mark(x.page)).append(rich(x.text, name(i))).append("</h${x.level}>\n")
+                is Block.Heading -> { val id = "h${++hId}"; b.append("<h${x.level} id=\"$id\">").append(mark(x.page)).append(rich(x.text)).append("</h${x.level}>\n")
                     if (x.level > 1) subs.append("<li><a href=\"${name(i)}#$id\">").append(xmlEscape(Footnotes.plain(x.text))).append("</a></li>\n") }
-                is Block.Para -> { val t = x.pieces.joinToString(" ") { mark(it.page) + rich(it.text, name(i)) }
+                is Block.Para -> { val t = x.pieces.joinToString(" ") { mark(it.page) + rich(it.text) }
                     if (x.text.isBlank()) b.append("<div>$t</div>\n") else b.append("<p>$t</p>\n") }
                 is Block.Lines -> if (s.kind == SectionKind.TITLE) {
                     // kitap adı: iç kapaktaki en büyük satırlar; punto farkı yoksa Künye'deki adla eşleşenler
@@ -210,20 +215,12 @@ $body</body></html>
                     b.append(if (f != null) "<a href=\"$f#p${x.target}\">$label</a>" else label).append("</p>\n") }
             }
             b.append("</section>\n")
+            // tek paragraf: Kindle penceresi yalnız ilk paragrafı gösterir
+            here.forEachIndexed { k, id -> val n = notes.getValue(id)
+                b.append("<aside id=\"n$id\" class=\"note${if (k == 0) " first" else ""}\" epub:type=\"footnote\" role=\"doc-footnote\"><p><a role=\"doc-backlink\" href=\"#r$id\">${xmlEscape(n.label)}.</a> ").append(xmlEscape(n.text)).append("</p></aside>\n") }
+            here.clear()
             zip.putDeflated("OEBPS/" + name(i), doc(s.title, b.toString()))
             if (part.first) nav.append("<li><a href=\"${name(i)}\">").append(xmlEscape(s.title)).append("</a>").append(if (subs.isEmpty()) "" else "<ol>\n$subs</ol>").append("</li>\n")
-        }
-        // 2) Dipnotlar en sonda, bölüm bölüm; numaraya dokununca metindeki yerine dönülür
-        if (book.notes.isNotEmpty()) {
-            val b = StringBuilder("<section epub:type=\"endnotes\" role=\"doc-endnotes\" class=\"notes\">\n<h1>Dipnotlar</h1>\n")
-            var owner: Section? = null
-            for (n in book.notes) {
-                val o = book.noteOwner[n.id]; if (o != null && o !== owner) { owner = o; b.append("<h2>").append(xmlEscape(o.title)).append("</h2>\n") }
-                val back = refFile[n.id]?.let { "$it#r${n.id}" }
-                b.append("<p id=\"n${n.id}\">").append(if (back != null) "<a role=\"doc-backlink\" href=\"$back\">${xmlEscape(n.label)}.</a> " else "${xmlEscape(n.label)}. ").append(xmlEscape(n.text)).append("</p>\n")
-            }
-            zip.putDeflated("OEBPS/notlar.xhtml", doc("Dipnotlar", b.append("</section>\n").toString()))
-            nav.append("<li><a href=\"notlar.xhtml\">Dipnotlar</a></li>\n")
         }
         val pageList = pageFile.filterKeys { it in written }.entries.joinToString("") { (p, f) -> "<li><a href=\"$f#p$p\">$p</a></li>\n" }
         zip.putDeflated("OEBPS/nav.xhtml", doc(meta.title.ifBlank { "Adsız kitap" }, "<nav epub:type=\"toc\"><h1>İçindekiler</h1><ol>\n$nav</ol></nav>\n" +
@@ -241,9 +238,7 @@ $body</body></html>
         validDate(meta.year)?.let { opf.append("<dc:date>$it</dc:date>\n") }
         opf.append("<meta property=\"dcterms:modified\">$modified</meta>\n</metadata>\n<manifest>\n<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n<item id=\"css\" href=\"text.css\" media-type=\"text/css\"/>\n")
         parts.indices.forEach { opf.append("<item id=\"s${it + 1}\" href=\"${name(it)}\" media-type=\"application/xhtml+xml\"/>\n") }
-        if (book.notes.isNotEmpty()) opf.append("<item id=\"notlar\" href=\"notlar.xhtml\" media-type=\"application/xhtml+xml\"/>\n")
         opf.append("</manifest>\n<spine>\n"); parts.indices.forEach { opf.append("<itemref idref=\"s${it + 1}\"/>\n") }
-        if (book.notes.isNotEmpty()) opf.append("<itemref idref=\"notlar\"/>\n")
         opf.append("</spine>\n</package>\n")
         zip.putDeflated("OEBPS/content.opf", opf.toString().encodeToByteArray())
         zip.finish()

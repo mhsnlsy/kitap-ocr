@@ -24,12 +24,11 @@ class Section(val kind: SectionKind, title: String, val blocks: MutableList<Bloc
 
 /** Tek OCR'ın derlenmiş hâli. EPUB bu yapıdan, PDF aynı kitabın aynı sayfalarından üretilir. */
 class CompiledBook(val meta: BookMeta, val sections: List<Section>, val pageCount: Int, val notes: List<BookNote> = emptyList()) {
-    internal var noteOwner: Map<Int, Section?> = emptyMap()
 }
 
 /**
  * OCR sayfalarını kitaba dönüştürür: iç kapak, yayınevi/künye, içindekiler, önsöz ve bölümler ayrılır; üst başlık ve sayfa numaraları
- * atılır; sayfa sınırını aşan paragraf ve sözcükler birleşir; dipnotlar ayrılıp kitabın sonuna, metindeki numaralarına bağlı olarak gider.
+ * atılır; sayfa sınırını aşan paragraf ve sözcükler birleşir; dipnotlar ayrılıp metindeki numaralarına bağlanır (EPUB'da aynı sayfada pencere olarak açılır).
  */
 object BookCompiler {
     // ------------------------------------------------------------------ satırlar
@@ -210,14 +209,14 @@ object BookCompiler {
         }
         // ilk gövde bölümünün başlığı yoksa kitabın adını taşısın
         sections.filter { it.kind == SectionKind.BODY && it.title == "Metin" }.forEach { it.title = meta.title.ifBlank { "Metin" } }
-        val notes = foot.finish(); val owner = notes.associate { it.id to sections.getOrNull(it.section) }
+        val notes = foot.finish()
         if (sections.none { it.kind == SectionKind.TITLE }) titleFromMeta(meta)?.let { sections.add(0, it) }
         linkToc(entries, sections, pages.size)
         // Kitaba ad verilmemişse iç kapaktaki büyük satırlardan alınır
         val guess = sections.filter { it.kind == SectionKind.TITLE }.flatMap { it.blocks }.filterIsInstance<Block.Lines>().filter { it.big.isNotEmpty() }
             .maxByOrNull { it.lines.size }?.let { b -> b.big.sorted().joinToString(" ") { b.lines[it] } }
         val m = if (unnamed(meta.title) && !guess.isNullOrBlank()) meta.copy(title = guess) else meta
-        return CompiledBook(m, sections, pages.size, notes).also { it.noteOwner = owner }
+        return CompiledBook(m, sections, pages.size, notes)
     }
 
     private fun unnamed(t: String) = t.isBlank() || t == "Adsız kitap" || t == "Yeni kitap"

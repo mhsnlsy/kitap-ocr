@@ -59,3 +59,7 @@ Android testleri (Room/SQLite, Robolectric): `./gradlew :app:testDebugUnitTest`
 - `core/` Kotlin Multiplatform'dur: Android ve iPhone aynı metin/görüntü işleme kodunu kullanır. `ios/` SwiftUI uygulamasıdır (iOS 15+).
 - Mac'te: `ios/hazirla.sh simulator|device`, ardından `cd ios && xcodegen generate`. Modeller, ONNX Runtime ve Tesseract betikle indirilir ve derlenir.
 - GitHub Actions "iPhone" iş akışı simülatörde uçtan uca test eder, ekran görüntüsü alır ve aygıt derlemesini dener.
+
+## Dipnot kuralı (1.6.1)
+
+EPUB'da her dipnot gönderildiği bölümün dosyasında, `aside epub:type="footnote"` olarak ve iki yönlü bağlı durur. Kindle, Apple Books ve Papyrio notu ancak bu düzende okunan sayfada pencere olarak açar. Kitap sonunda ayrı not dosyası üretilmez; `FootnoteTest.assertPopups` bunu denetler.

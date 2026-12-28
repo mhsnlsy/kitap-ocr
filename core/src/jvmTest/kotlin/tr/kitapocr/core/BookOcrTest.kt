@@ -81,15 +81,22 @@ class FootnoteTest {
 
     private val p1 = arrayOf(body("Şehirde büyük bir tepki uyandırdı.¹ Gazeteler ve belediye", .2f), body("kayıtları aynı günlerde farklı sayılar kullanıyordu.2 Bu yüzden", .23f), body("araştırmacılar 1919 yılını dikkatle ele aldı ve", .26f))
 
-    @Test fun notesGoToEndAndLinkBothWays() {
+    /** KURAL: her dipnot, gönderildiği dosyanın içinde ve iki yönlü bağlı; kitap sonuna atan bağlantı yok. */
+    private fun assertPopups(m: Map<String, String>, count: Int) {
+        assertTrue(m.keys.none { "notlar" in it }); var n = 0
+        for ((f, x) in m) for (r in Regex("<a [^>]*noteref[^>]*>").findAll(x)) { n++
+            val id = Regex("href=\"#n(\\d+)\"").find(r.value)?.groupValues?.get(1) ?: error("$f: not başka dosyada: ${r.value}")
+            assertTrue("id=\"r$id\"" in r.value); assertTrue(Regex("<aside id=\"n$id\"[^>]*epub:type=\"footnote\"[^>]*><p><a [^>]*href=\"#r$id\">[^<]+</a> [^<]+</p></aside>").containsMatchIn(x), "$f n$id") }
+        assertEquals(count, n)
+    }
+    @Test fun notesOpenInPlaceAndLinkBothWays() {
         val b = BookCompiler.compile(meta, listOf(pg(*p1, small("¹ Kordon çevresindeki olaylar için gazetelere bakınız.", .8f), small("2 Konsolosluk raporlarındaki ölçü birimleri uyuş-", .82f)),
             pg(body("belgeleri karşılaştırdı. Sonuç olarak bu dönem bütünüyle", .2f), body("yeniden yorumlandı.³ Kitap böyle sürer ve biter gider.", .23f), small("maz; ayrıntı için arşive bakılmalıdır.", .8f), small("3 age., s. 52, 1923 baskısı.", .82f))))
         assertEquals(listOf("1 Kordon çevresindeki olaylar için gazetelere bakınız.", "2 Konsolosluk raporlarındaki ölçü birimleri uyuşmaz; ayrıntı için arşive bakılmalıdır.", "3 age., s. 52, 1923 baskısı."), b.notes.map { "${it.label} ${it.text}" })
         assertTrue(b.notes.all { it.linked }); val m = epub(b); val x = m.filterKeys { it.matches(Regex(".*s\\d+.xhtml")) }.values.joinToString("")
-        assertTrue("uyandırdı.<a class=\"ref\"" in x && "kullanıyordu.<a class=\"ref\"" in x, x); assertTrue("Kordon" !in x && "arşive" !in x)
+        assertTrue("uyandırdı.<a class=\"ref\"" in x && "kullanıyordu.<a class=\"ref\"" in x, x); assertTrue("Kordon" !in x.substringBefore("<aside") && "arşive" !in x.substringBefore("<aside"))
         assertTrue("ele aldı ve <span" in x && "</span>belgeleri karşılaştırdı" in x, x) // araya dipnot girmez
-        val n = m.getValue("OEBPS/notlar.xhtml"); for (i in 0..2) { assertTrue("id=\"n$i\"" in n && Regex("href=\"s\\d+\\.xhtml#r$i\"").containsMatchIn(n)); assertTrue("href=\"notlar.xhtml#n$i\"" in x && "id=\"r$i\"" in x) }
-        assertTrue(m.getValue("OEBPS/content.opf").substringAfter("<spine>").trim().lines().filter { "itemref" in it }.last().contains("notlar"))
+        assertPopups(m, 3)
     }
     @Test fun repeatedNumbersAreRenumberedPerChapter() {
         fun p(t: String) = pg(body("$t anlatılan olaylar burada sona erdi.¹ Sonra yeni dönem", .2f), body("başladı ve herkes buna kısa sürede alıştı gitti.", .23f), small("1 $t için ayrıntılı kaynakçaya bakınız.", .85f))
