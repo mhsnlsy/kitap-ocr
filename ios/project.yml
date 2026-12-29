@@ -2,7 +2,7 @@ name: KitapOCR
 options: { bundleIdPrefix: tr.kitapocr, deploymentTarget: { iOS: "15.0" }, createIntermediateGroups: true, developmentLanguage: en }
 settings:
   base:
-    MARKETING_VERSION: "1.9.1"
+    MARKETING_VERSION: "1.10.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     ENABLE_BITCODE: NO

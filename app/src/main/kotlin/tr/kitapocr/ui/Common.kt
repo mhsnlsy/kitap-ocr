@@ -102,3 +102,11 @@ fun ZoomableImage(
 
 /** Motor adı veritabanında Türkçe saklanır; arayüz dilinde gösterilir. */
 fun engineLabel(e: String?): String = e?.replace("Karma", tx("Karma", "Hybrid")) ?: "—"
+
+/** Atlanan sayfa uyarısı. */
+fun gapText(g: tr.kitapocr.core.PageGap): String = when {
+    g.mixed -> tx("${g.after}. sayfadan sonra ${g.before}. sayfa geliyor; sıra karışmış olabilir.", "Page ${g.before} comes after page ${g.after}; the order may be mixed up.")
+    g.before - g.after - 1 == g.missing && g.missing == 1 -> tx("${g.after + 1}. sayfa eksik görünüyor (boş sayfa da olabilir).", "Page ${g.after + 1} seems to be missing (it may be a blank page).")
+    g.before - g.after - 1 == g.missing -> tx("${g.after + 1}–${g.before - 1}. sayfalar eksik görünüyor.", "Pages ${g.after + 1}–${g.before - 1} seem to be missing.")
+    else -> tx("${g.after} ile ${g.before}. sayfalar arasında ${g.missing} sayfa eksik görünüyor.", "${g.missing} page(s) seem to be missing between pages ${g.after} and ${g.before}.")
+}

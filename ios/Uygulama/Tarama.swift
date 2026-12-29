@@ -159,7 +159,9 @@ struct TaramaGorunumu: View {
     private var belge: Bool { depo.kitap(kitap)?.belgeMi ?? false }
     private var sayfalar: [Sayfa] { kimlikler.compactMap { depo.sayfa(kitap, $0) } }
     private var tekrar: Bool { asama == .sonuc && sayfalar.contains { $0.tekrar != nil } }
-    private var sorunlu: Bool { hata != nil || tekrar || sayfalar.contains { $0.uyari != nil || $0.dusuk >= 3 || $0.kelime < 5 } }
+    /// Yaprak atlandıysa kitap henüz açıkken söylenir
+    private var atlanan: PageGap? { depo.kitap(kitap)?.bosluklar.last { kimlikler.contains($0.sayfa) }?.bosluk }
+    private var sorunlu: Bool { hata != nil || tekrar || atlanan != nil || sayfalar.contains { $0.uyari != nil || $0.dusuk >= 3 || $0.kelime < 5 } }
     private var durum: String {
         if let s = kamera.sorun { return s }
         switch asama {
@@ -172,7 +174,7 @@ struct TaramaGorunumu: View {
             if tekrar { return tx("Bu sayfa daha önce taranmış görünüyor; kitaba eklenmeyecek.", "This page seems to be scanned already; it will be left out of the book.") }
             let n = sayfalar.reduce(0) { $0 + $1.kelime }, d = sayfalar.reduce(0) { $0 + $1.dusuk }
             if n == 0 { return tx("Bu sayfada yazı bulunamadı.", "No text found on this page.") }
-            return (sayfalar.count > 1 ? tx("Çift sayfa: ", "Two pages: ") : "") + tx("\(n) kelime okundu", "\(n) words read") + (d > 0 ? tx(", \(d) tanesi şüpheli", ", \(d) uncertain") : "")
+            return (sayfalar.count > 1 ? tx("Çift sayfa: ", "Two pages: ") : "") + tx("\(n) kelime okundu", "\(n) words read") + (d > 0 ? tx(", \(d) tanesi şüpheli", ", \(d) uncertain") : "") + (atlanan.map { "\n" + boslukYazisi($0) } ?? "")
         }
     }
     var body: some View {

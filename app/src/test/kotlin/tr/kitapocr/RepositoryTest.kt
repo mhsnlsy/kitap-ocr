@@ -20,6 +20,7 @@ import tr.kitapocr.data.CacheGuard
 import tr.kitapocr.data.PageEntity
 import tr.kitapocr.data.PageStatus
 import tr.kitapocr.data.Repository
+import tr.kitapocr.data.gaps
 import tr.kitapocr.export.ExportKind
 import tr.kitapocr.export.Exporter
 import java.io.ByteArrayOutputStream
@@ -86,6 +87,15 @@ class RepositoryTest {
     @Test fun retakeTakesTheSamePlace() = runBlocking<Unit> {
         add("bir"); val old = add("iki"); add("üç"); val new = add("iki yeni"); repo.replacePage(old, new)
         assertNull(repo.getPage(old)); assertEquals(listOf("bir", "iki yeni", "üç"), repo.pageList(book).map { it.ocrText })
+    }
+
+    /** Atlanan yaprak bulunur; tekrar sayılan sayfa hesabı bozmaz; araya sayfa girince uyarı kalkar. */
+    @Test fun skippedLeafIsReported() = runBlocking<Unit> {
+        suspend fun p(n: Int?, t: String = "Sayfa $n için kendine özgü metin ${n?.times(7919)}") = add(t).also { id -> repo.mutatePage(id) { it.copy(printed = n) } }
+        val ids = listOf(41, 42, 43, 46, 47, 48).map { p(it) }; val g = repo.pageLites(book).gaps().single()
+        assertEquals(ids[3], g.first.id); assertEquals(Triple(43, 46, 2), Triple(g.second.after, g.second.before, g.second.missing))
+        for (n in listOf(44, 45)) { val id = p(n); repeat(3) { repo.movePage(id, -1) } }
+        assertEquals(listOf(41, 42, 43, 44, 45, 46, 47, 48), repo.pageLites(book).map { it.printed }); assertTrue(repo.pageLites(book).gaps().isEmpty())
     }
 
     private fun jpeg(w: Int, h: Int): File {

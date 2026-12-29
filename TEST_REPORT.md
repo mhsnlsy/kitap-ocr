@@ -43,6 +43,9 @@ Bağımsız Türkçe metinden (UD_Turkish-BOUN) üretilmiş **sentetik** sayfala
 - Düşük güven işareti gerçek hataların %50–81'ini gösterir (net sayfadaki 2 hatayı göstermez); 1.9.0 sayfalarında bu oran %0–2 idi. Net sayfada sözcüklerin %0,2'si işaretlenir.
 - Temizleme her sayfada açık olsaydı tablo sayfasında hata %2,9'dan %26,5'e çıkıyordu; bu yüzden yalnızca iki motor anlaşamayınca denenir.
 
+## 1.10.0: atlanan sayfa (16 sentetik sayfa, koşul başına 9 ayrı yaprak atlatıldı)
+Net, loş ve hafif bulanık çekimde tarama bitince 27/27, atlar atlamaz 23/27 yakalandı; eksiksiz kitapta boş alarm yok. Titrek ve çok bulanık sayfada numaralar okunamadığından güvenilmez.
+
 ## Ölçülmeyenler (açıkça)
 - Gerçek cihazda hız, bellek, ısınma, kararlılık; arka planda devam etme davranışı.
 - Gerçek kitap taramalarında (fotoğraf, eski baskı, lekeli kâğıt) doğruluk.

@@ -22,6 +22,8 @@ struct Sayfa: Identifiable, Codable, Equatable {
     var dil: String?
     /// Belgenin köşeleri; nil: belgede kendiliğinden bulunur, kitapta kırpılmaz; "-": kırpma yok
     var kirpma: String?
+    /// Kâğıtta basılı sayfa numarası; atlanan sayfaları bulmak için
+    var basili: Int?
     var gecerliMetin: String { duzeltilmis ?? metin }
     var kaynak: String { yari ?? ozgun }
 }
@@ -35,6 +37,13 @@ struct Kitap: Identifiable, Codable, Equatable {
     var belge: Bool?
     var belgeMi: Bool { belge ?? false }
     var sayfalar: [Sayfa] = []
+    /// Kullanıcının "Eksik değil" dediği boşluklar
+    var gecilen: [String]?
+    /// Atlanmış görünen sayfalar; `sayfa` boşluktan sonraki sayfadır.
+    var bosluklar: [(sayfa: Int64, bosluk: PageGap)] {
+        if belgeMi { return [] }; let p = sayfalar.filter { $0.tekrar == nil }
+        return IosCore.shared.gaps(numbers: p.map { KotlinInt(value: Int32($0.basili ?? 0)) }).map { (p[Int($0.index)].id, $0) }.filter { !(gecilen ?? []).contains($0.1.key) }
+    }
     var tamam: Int { sayfalar.filter { $0.durum == .tamam }.count }
 }
 

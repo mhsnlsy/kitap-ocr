@@ -72,6 +72,8 @@ data class PageEntity(
     val note: String? = null,
     /** Belgenin köşeleri ([tr.kitapocr.core.Quad.encode], döndürülmüş kaynağa göre). null: belgede kendiliğinden bulunur, kitapta kırpılmaz; "-": hiç kırpma. */
     val crop: String? = null,
+    /** Kâğıtta basılı sayfa numarası; atlanan sayfaları bulmak için. */
+    val printed: Int? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val statusEnum: PageStatus get() = runCatching { PageStatus.valueOf(status) }.getOrDefault(PageStatus.PENDING)
@@ -82,7 +84,13 @@ data class PageEntity(
 data class PageLite(
     val id: Long, val bookId: Long, val position: Int, val imagePath: String, val status: String,
     val engine: String?, val dupOf: Long?, val updatedAt: Long,
-    val basePath: String?, val spreadMode: Int, val cleanOff: Boolean, val note: String?,
+    val basePath: String?, val spreadMode: Int, val cleanOff: Boolean, val note: String?, val printed: Int?,
 )
+
+/** Atlanmış görünen sayfalar; [PageLite] boşluktan sonraki sayfadır. Dışa aktarılmayan tekrarlar sayılmaz. */
+fun List<PageLite>.gaps(): List<Pair<PageLite, tr.kitapocr.core.PageGap>> {
+    val ps = filter { it.dupOf == null }
+    return tr.kitapocr.core.PageSequence.gaps(ps.map { it.printed }).map { ps[it.index] to it }
+}
 
 data class PageText(val id: Long, val position: Int, val dupOf: Long?, val dupKeep: Boolean, val status: String, val text: String)

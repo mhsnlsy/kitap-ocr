@@ -56,6 +56,10 @@ Android testleri (Room/SQLite, Robolectric): `./gradlew :app:testDebugUnitTest`
 - Parmağın altında kalan yazı geri getirilemez; uygulama bunu sayfada uyarı olarak gösterir.
 - Sentetik ölçüm: `python3 scripts/gen_spread.py KLASÖR`, sonra `KITAPOCR_SPREAD=KLASÖR KITAPOCR_MODELS=... ./gradlew :core:jvmTest --tests '*PagePrepTest*'`.
 
+## Atlanan sayfa uyarısı (1.10.0)
+
+`core/PageSequence.kt` basılı sayfa numaralarını saklar; numaralar atlıyorsa kitap ekranında ve canlı taramada uyarır ("44–45. sayfalar eksik görünüyor"). Tek başına yanlış okunmuş numara uyarı doğurmaz. "Eksik değil" kalıcıdır. 1.10.0'dan önce okunmuş sayfalarda numara yoktur; yeniden okunmaları gerekir.
+
 ## iPhone sürümü
 
 - `core/` Kotlin Multiplatform'dur: Android ve iPhone aynı metin/görüntü işleme kodunu kullanır. `ios/` SwiftUI uygulamasıdır (iOS 15+).

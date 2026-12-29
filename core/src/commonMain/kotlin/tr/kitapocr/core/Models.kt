@@ -25,6 +25,8 @@ data class OcrPageResult(
     val words: List<WordBox>,
     val durationMs: Long,
     val text: String = words.toPlainText(),
+    /** Kâğıtta basılı sayfa numarası (bkz. [PageSequence]); okunamadıysa null. */
+    val printed: Int? = null,
 ) {
     val meanConfidence: Float
         get() = if (words.isEmpty()) 0f else words.map { it.conf }.average().toFloat()

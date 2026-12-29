@@ -37,6 +37,10 @@ class Prefs(context: Context) {
     var stripPageNumbers: Boolean get() = sp.getBoolean("stripPageNumbers", true); set(v) = sp.edit { putBoolean("stripPageNumbers", v) }
     var dark: Int get() = sp.getInt("dark", 0); set(v) = sp.edit { putInt("dark", v) } // 0 sistem, 1 açık, 2 koyu (AMOLED)
 
+    /** Kullanıcının "Eksik değil" dediği boşluklar. */
+    fun gapHidden(book: Long, key: String) = sp.getStringSet("gaps_$book", null)?.contains(key) == true
+    fun hideGap(book: Long, key: String) = sp.edit { putStringSet("gaps_$book", sp.getStringSet("gaps_$book", null).orEmpty() + key) }
+
     fun anyPreprocessing() = preGray || preContrast || preDenoise || preDeskew || preAdaptive
 
     fun threads(): Int {
