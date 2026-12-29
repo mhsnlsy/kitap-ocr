@@ -30,6 +30,32 @@ object HybridMerge {
         return w.conf < 0.8f || word < 3 && w.conf < 0.92f
     }
 
+    /** Paddle'ın gördüğü sözcüklerin ne kadarını Tesseract aynı yerde aynı biçimde okumuş (0..1). */
+    fun agreement(tess: OcrPageResult, paddle: OcrPageResult): Float {
+        fun core(t: String) = BookCompiler.fold(Consensus.split(t).core)
+        val ps = paddle.words.filter { w -> w.text.count { it.isLetterOrDigit() } >= 2 }; if (ps.isEmpty()) return 1f
+        return ps.count { p -> val cx = p.x + p.w / 2; val cy = p.y + p.h / 2; val k = core(p.text)
+            tess.words.any { t -> cx in t.x - t.w * .3f..t.x + t.w * 1.3f && kotlin.math.abs(t.y + t.h / 2 - cy) < maxOf(t.h, p.h) * .7f && core(t.text) == k } }.toFloat() / ps.size
+    }
+
+    /** Bu oranın altında iki motor aynı sayfayı okumuyor demektir (temiz sayfada ≈0,98). */
+    const val ENOUGH = 0.93f
+
+    /**
+     * Özgün görüntüyle okunan sonuç iki motorda tutarlıysa onu kullanır; değilse Tesseract'ı temizlenmiş kopyayla ([again], bkz. [ImageOps.readable])
+     * bir kez daha çalıştırır ve Paddle'la daha çok anlaşan okumayı seçer. Temizleme her sayfada açık olsaydı tablo gibi sayfaları bozardı.
+     */
+    fun mergeBest(tess: OcrPageResult, paddle: OcrPageResult, again: () -> OcrPageResult): OcrPageResult {
+        val a = agreement(tess, paddle); if (a >= ENOUGH) return merge(tess, paddle)
+        val t = try { again() } catch (_: Throwable) { return merge(tess, paddle) } // bellek yetmezse eldeki okuma geçerlidir
+        val spent = tess.durationMs + t.durationMs + paddle.durationMs
+        return merge(if (agreement(t, paddle) > a) t else tess, paddle, spent)
+    }
+
+    /** Sözcüklerin bu kadarı şüpheliyse fotoğraf titrek ya da çok bulanıktır; sayfa yeniden çekilmelidir. */
+    const val SHAKY = 0.15f
+    fun shaky(words: List<WordBox>, low: Float = Consensus.DOUBT + .01f): Boolean = words.size >= 30 && words.count { it.conf <= low } > words.size * SHAKY
+
     fun merge(tess: OcrPageResult, paddle: OcrPageResult, durationMs: Long = tess.durationMs + paddle.durationMs): OcrPageResult {
         val paddleLines = lines(paddle.words)
         val paddleBoxes = paddleLines.map { box(it) }
@@ -54,7 +80,7 @@ object HybridMerge {
             val oy = minOf(w.y + w.h, t.y + t.h) - maxOf(w.y, t.y)
             ox >= 0.35f * minOf(w.w, t.w) && oy >= 0.3f * minOf(w.h, t.h)
         }
-        val extras = paddleLines.map { l -> l.filter { !covered(it) } }.filter { it.isNotEmpty() }
+        val extras = paddleLines.map { l -> l.filter { !covered(it) }.map { Consensus.doubt(it) } }.filter { it.isNotEmpty() }
 
         // 3) Eksik kelime var olan bir Tesseract satırının hizasındaysa o satırın içine, soldan sağa yerine konur; yeni paragraf açmaz.
         val rows = tessLines.map { it.toMutableList() }

@@ -38,6 +38,8 @@ object Consensus {
     private val pairs = listOf('ı' to 'i', 'I' to 'İ', 'u' to 'ü', 'U' to 'Ü', 'g' to 'ğ', 'G' to 'Ğ', 'c' to 'ç', 'C' to 'Ç', 'o' to 'ö', 'O' to 'Ö', 's' to 'ş', 'S' to 'Ş')
     private val swap: Map<Char, Char> = HashMap<Char, Char>().also { m -> for ((a, b) in pairs) { m[a] = b; m[b] = a } }
 
+    private val FOREIGN = mapOf('ū' to 'ü', 'ù' to 'ü', 'ú' to 'ü', 'Ū' to 'Ü', 'Ù' to 'Ü', 'Ú' to 'Ü', 'ó' to 'ö', 'ò' to 'ö', 'ō' to 'ö', 'Ó' to 'Ö', 'Ò' to 'Ö', 'Ō' to 'Ö', 'í' to 'i', 'ì' to 'i', 'ž' to 'ş', 'Ž' to 'Ş')
+
     class Split(val lead: String, val core: String, val trail: String)
 
     fun split(t: String): Split {
@@ -58,6 +60,11 @@ object Consensus {
      * Sözlükte OLAN sözcüğe asla dokunulmaz ("oldu" → "öldü" gibi bozulmaları önler).
      * Sözlükte olmayan bir sözcüğün tek (yoksa iki) karışan harf değişimiyle sözlüğe giren TEK biçimini döndürür; yoksa null. */
     fun repairCore(core: String): String? {
+        // Paddle Türkçe harfi başka dilin harfiyle okuyabilir (bugünkū, gózüküyor). Çevriyazıdaki ā, ī ve sözlüğün tanımadığı biçimler olduğu gibi kalır
+        if (!BookLang.en && Lexicon.available && core.any { it in FOREIGN }) {
+            val t = core.map { FOREIGN[it] ?: it }.joinToString("")
+            return if (Lexicon.contains(t)) t else repairCore(t)
+        }
         if (!Lexicon.available || !checkable(core) || isAcronym(core) || Lexicon.contains(core)) return null
         // İngilizcede yalnızca yanlışlıkla konmuş Türkçe harf geri alınır (wıth → with), işaret eklenmez
         val idx = core.indices.filter { swap.containsKey(core[it]) && (!BookLang.en || core[it] in "ıİüÜğĞçÇöÖşŞ") }
@@ -140,6 +147,14 @@ object Consensus {
         return ix.takeIf { j == k || k.length >= 8 && kotlin.math.abs(j.length - k.length) <= 1 && TextMetrics.levenshtein(j.toList(), k.toList()) <= 1 }
     }
 
+    /** İki motorun anlaşamadığı ve sözlüğün de doğrulamadığı sözcüğün güveni buna indirilir: kullanıcıya "düşük güvenli" görünür. */
+    const val DOUBT = 0.5f
+    internal fun doubt(w: WordBox): WordBox {
+        val t = repairWord(w.text); val core = split(t).core
+        val sure = core.none { it.isLetterOrDigit() } || t.trimEnd().last() in "-\u2010\u2011\u00AD" || w.conf >= .8f && Lexicon.contains(core)
+        return w.copy(text = t, conf = if (sure) w.conf else minOf(w.conf, DOUBT))
+    }
+
     /** Tesseract tabanlı kelime listesindeki her kelimeyi, kutusuyla örtüşen Paddle kelimesiyle birebir eşleştirip karşılaştırır. */
     fun reconcile(base: List<WordBox>, other: List<WordBox>): List<WordBox> {
         val used = BooleanArray(other.size)
@@ -159,7 +174,7 @@ object Consensus {
                 if (ov / maxOf(w.w, o.w).coerceAtLeast(1e-4f) < 0.55f) continue
                 if (r > bestOv && r >= 0.5f && cx in (o.x - o.w * 0.2f)..(o.x + o.w * 1.2f)) { bestOv = r; best = i }
             }
-            if (best >= 0) { used[best] = true; out += choose(w, other[best]) } else out += w
+            if (best >= 0) { used[best] = true; val o = other[best]; val c = choose(w, o); out += if (split(w.text).core == split(o.text).core) c else doubt(c) } else out += doubt(w)
         }
         return repairAll(out)
     }

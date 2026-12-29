@@ -28,6 +28,21 @@ Süre (x86, 2 çekirdek, yalnızca bilgi): Paddle ≈ 2–3,4 sn/sayfa, Tesserac
 - `scripts/gen_book.py` ile üretilen 10 sayfalık kitapta (iç kapak, künye, içindekiler, önsöz, bölümler) üç motor modunda bölümler doğru ayrıldı; EPUBCheck 0 hata.
 - `RepositoryTest` (Android/Room, Robolectric; gerçek cihaz değil): GitHub Actions "Testler" işinde çalışır.
 
+## 1.9.1: loş, bulanık ve titrek çekim (JVM, Tesseract 5.3.4)
+Bağımsız Türkçe metinden (UD_Turkish-BOUN) üretilmiş **sentetik** sayfalar; koşul başına 4 sayfa, 1.070 sözcük. Yanlış sözcük oranı:
+
+| Çekim | 1.9.0 | 1.9.1 |
+|---|---|---|
+| Net | %0,2 | %0,2 |
+| Loş | %2,1 | %0,4 |
+| Hafif bulanık | %3,9 | %1,0 |
+| Çok bulanık | %32,3 | %11,2 |
+| Titrek | %50,8 | %43,9 (4 sayfanın 4'ünde yeniden çekme uyarısı) |
+
+- 12 sayfalık eski sette (tablo, harita, dipnot…) sayfa sayfa sonuç değişmedi.
+- Düşük güven işareti gerçek hataların %50–81'ini gösterir (net sayfadaki 2 hatayı göstermez); 1.9.0 sayfalarında bu oran %0–2 idi. Net sayfada sözcüklerin %0,2'si işaretlenir.
+- Temizleme her sayfada açık olsaydı tablo sayfasında hata %2,9'dan %26,5'e çıkıyordu; bu yüzden yalnızca iki motor anlaşamayınca denenir.
+
 ## Ölçülmeyenler (açıkça)
 - Gerçek cihazda hız, bellek, ısınma, kararlılık; arka planda devam etme davranışı.
 - Gerçek kitap taramalarında (fotoğraf, eski baskı, lekeli kâğıt) doğruluk.

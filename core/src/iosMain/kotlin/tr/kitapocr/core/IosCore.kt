@@ -74,13 +74,13 @@ class IosEngine(net: NativeNet, private val tess: NativeTess) {
     fun recognize(img: RasterImage, lang: String, mode: Int, stripNumbers: Boolean, onProgress: (Float) -> Unit, onWords: (List<WordBox>) -> Unit): OcrPageResult = BookLang.with(lang) { read(img, mode, stripNumbers, onProgress, onWords) }
 
     private fun read(img: RasterImage, mode: Int, stripNumbers: Boolean, onProgress: (Float) -> Unit, onWords: (List<WordBox>) -> Unit): OcrPageResult {
-        fun t(): OcrPageResult { val t0 = nanoTime()
-            val tsv = img.rgb.usePinned { tess.recognize(BookLang.tesseract(BookLang.current), it.addressOf(0).rawValue.toLong(), img.width, img.height) } ?: error("Tesseract başlatılamadı")
+        fun t(src: RasterImage = img): OcrPageResult { val t0 = nanoTime()
+            val tsv = src.rgb.usePinned { tess.recognize(BookLang.tesseract(BookLang.current), it.addressOf(0).rawValue.toLong(), img.width, img.height) } ?: error("Tesseract başlatılamadı")
             return TesseractTsv.parse(tsv, img.width, img.height, "Tesseract 5", (nanoTime() - t0) / 1_000_000) }
         val raw = when (mode) {
             1 -> paddle.recognize(img, onProgress, onWords)
             2 -> t()
-            else -> { val a = t(); onProgress(0.3f); HybridMerge.merge(a, paddle.recognize(img, { onProgress(0.3f + 0.7f * it) }, onWords)) }
+            else -> { val a = t(); onProgress(0.3f); HybridMerge.mergeBest(a, paddle.recognize(img, { onProgress(0.3f + 0.7f * it) }, onWords)) { t(ImageOps.readable(img).toRgb()) } }
         }
         val fixed = Consensus.repairAll(raw.words); val words = if (stripNumbers) PageNumbers.strip(fixed) else fixed
         return raw.copy(words = words, text = Dehyphenate.apply(words.toPlainText()))
@@ -100,6 +100,7 @@ object IosCore {
         return o.toData()
     }
     fun rotated(img: RasterImage, quarters: Int) = Orientation.rotateCw(img, quarters)
+    fun shaky(r: OcrPageResult): Boolean = HybridMerge.shaky(r.words)
     fun encode(r: OcrPageResult): String = json.encodeToString(r)
     fun decode(s: String): OcrPageResult? = runCatching { json.decodeFromString<OcrPageResult>(s) }.getOrNull()
     fun duplicateOf(target: DupLinks.Page, all: List<DupLinks.Page>): Long = DupLinks.find(target, all) ?: -1L

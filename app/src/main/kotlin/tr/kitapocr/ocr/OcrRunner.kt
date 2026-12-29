@@ -118,7 +118,9 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
                 val t = mapBack(engines.tesseract(lang).recognize(p.rgb, p.gray), p.skew)
                 onProgress?.invoke(0.3f)
                 val d = mapBack(engines.paddle().recognize(p.processedForPaddle, { onProgress?.invoke(0.3f + 0.7f * it) }, onWords), p.skew)
-                HybridMerge.merge(t, d)
+                // kullanıcı Ayarlar'dan kendi ön işlemesini seçtiyse ona karışılmaz
+                if (p.gray != null) HybridMerge.merge(t, d)
+                else HybridMerge.mergeBest(t, d) { mapBack(engines.tesseract(lang).recognize(p.rgb, ImageOps.readable(p.rgb)), p.skew) }
             }
         }
         val repaired = tr.kitapocr.core.Consensus.repairAll(raw.words)
@@ -229,6 +231,7 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
                         ocrJson = OcrJson.encodeToString(res), ocrText = res.text,
                         durationMs = res.durationMs, meanConf = res.meanConfidence, wordCount = res.words.size,
                         processedPath = processedPath, error = null,
+                        note = cur.note ?: if (HybridMerge.shaky(res.words)) tx("Fotoğraf titrek ya da çok bulanık; birçok sözcük yanlış okunmuş olabilir. Sayfayı yeniden çekin.", "The photo is shaky or too blurry; many words may be wrong. Capture this page again.") else null,
                         correctedText = cur.correctedText?.takeIf { it != res.text },
                     )
                 } ?: error(tx("Sayfa silinmiş", "The page was deleted"))

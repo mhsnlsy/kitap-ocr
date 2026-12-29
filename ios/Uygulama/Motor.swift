@@ -117,7 +117,8 @@ final class Motor: ObservableObject {
                         DispatchQueue.main.sync {
                             guard depo.sayfa(k, id) != nil else { return }
                             try? js.data(using: .utf8)?.write(to: depo.kelimeDosyasi(k, id), options: .atomic)
-                            depo.degistir(k, id) { $0.durum = .tamam; $0.metin = sonuc.text; $0.dil = okunan; $0.kelime = q.count; $0.dusuk = q.filter { $0.guven < Ayarlar.dusukGuven }.count }
+                            depo.degistir(k, id) { $0.durum = .tamam; $0.metin = sonuc.text; $0.dil = okunan; $0.kelime = q.count; $0.dusuk = q.filter { $0.guven < Ayarlar.dusukGuven }.count
+                                if $0.uyari == nil, IosCore.shared.shaky(r: sonuc) { $0.uyari = tx("Fotoğraf titrek ya da çok bulanık; birçok sözcük yanlış okunmuş olabilir. Sayfayı yeniden çekin.", "The photo is shaky or too blurry; many words may be wrong. Capture this page again.") } }
                             depo.degistir(k) { $0.diliYenile() }
                             self.tekrarBak(k, id); kelime?(i, q)
                         }

@@ -54,6 +54,71 @@ object ImageOps {
         return GrayImage(w, h, out)
     }
 
+    /**
+     * Tesseract için okuma kopyası: kâğıdın gölgesini ve loşluğu böler, kontrastı gerer, hafif bulanıklığı keskinleştirir. Tesseract bulanık ya da
+     * loş fotoğrafta satırları, bazen sayfanın tümünü sessizce atlıyordu. Boyut ve koordinatlar değişmez.
+     */
+    fun readable(img: RasterImage): GrayImage {
+        val g = toGray(img); val w = g.width; val h = g.height
+        if (w < 64 || h < 64) return g
+        // 1) zemin parlaklığı: 1/8 ölçekte yerel en açık değer, yumuşatılmış
+        val k = 8; val sw = w / k; val sh = h / k
+        var bg = FloatArray(sw * sh)
+        for (y in 0 until sh) for (x in 0 until sw) { var s = 0; for (dy in 0 until k) { val o = (y * k + dy) * w + x * k; for (dx in 0 until k) s += g.data[o + dx].toInt() and 255 }; bg[y * sw + x] = s / 64f }
+        bg = widest(bg, sw, sh, 4); repeat(3) { bg = box(bg, sw, sh, 5) }
+        // kapkara bölge (fotoğraf, masa) aydınlatılıp gürültüye çevrilmesin
+        val floor = bg.copyOf().also { it.sort() }[bg.size * 9 / 10] * .3f + 1f
+        val f = ByteArray(w * h)
+        parallelFor(h) { y ->
+            val fy = ((y + .5f) / k - .5f).coerceIn(0f, sh - 1f); val y0 = fy.toInt(); val y1 = min(y0 + 1, sh - 1); val wy = fy - y0
+            for (x in 0 until w) {
+                val fx = ((x + .5f) / k - .5f).coerceIn(0f, sw - 1f); val x0 = fx.toInt(); val x1 = min(x0 + 1, sw - 1); val wx = fx - x0
+                val b = (bg[y0 * sw + x0] * (1 - wx) + bg[y0 * sw + x1] * wx) * (1 - wy) + (bg[y1 * sw + x0] * (1 - wx) + bg[y1 * sw + x1] * wx) * wy
+                f[y * w + x] = min(255f, (g.data[y * w + x].toInt() and 255) / max(b, floor) * 255f + .5f).toInt().toByte()
+            }
+        }
+        // 2) kontrast: en koyu %1 → 0, kâğıt → 245
+        val hist = IntArray(256); for (v in f) hist[v.toInt() and 255]++
+        fun pct(p: Float): Int { var a = 0; for (i in 0..255) { a += hist[i]; if (a >= f.size * p) return i }; return 255 }
+        val lo = pct(.01f); val hi = pct(.6f); if (hi - lo < 12) return g
+        val lut = ByteArray(256) { ((it - lo) * 245f / (hi - lo)).coerceIn(0f, 255f).toInt().toByte() }
+        for (i in f.indices) f[i] = lut[f[i].toInt() and 255]
+        // 3) gürültüyü yatıştır, sonra kenarları keskinleştir (tümü 8 bit: telefonda bellek taşmasın)
+        val soft = blur(blur(f, w, h, 1), w, h, 1); val wide = blur(blur(soft, w, h, 2), w, h, 2)
+        for (i in f.indices) { val v = soft[i].toInt() and 255; f[i] = (v + 1.5f * (v - (wide[i].toInt() and 255))).coerceIn(0f, 255f).toInt().toByte() }
+        return GrayImage(w, h, f)
+    }
+
+    /** [box]'ın 8 bitlik karşılığı. */
+    private fun blur(a: ByteArray, w: Int, h: Int, r: Int): ByteArray {
+        val o = ByteArray(a.size); val s = IntArray(w); val n = (2 * r + 1) * (2 * r + 1)
+        fun row(y: Int, sign: Int) { val b = y.coerceIn(0, h - 1) * w; for (x in 0 until w) s[x] += sign * (a[b + x].toInt() and 255) }
+        for (i in -r..r) row(i, 1)
+        for (y in 0 until h) {
+            var t = 0; for (i in -r..r) t += s[i.coerceIn(0, w - 1)]
+            for (x in 0 until w) { o[y * w + x] = ((t + n / 2) / n).toByte(); t += s[min(x + r + 1, w - 1)] - s[max(x - r, 0)] }
+            row(y + r + 1, 1); row(y - r, -1)
+        }
+        return o
+    }
+
+    private fun widest(a: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        val t = FloatArray(a.size); val o = FloatArray(a.size)
+        for (y in 0 until h) for (x in 0 until w) { var m = 0f; for (i in max(0, x - r)..min(w - 1, x + r)) m = max(m, a[y * w + i]); t[y * w + x] = m }
+        for (y in 0 until h) for (x in 0 until w) { var m = 0f; for (i in max(0, y - r)..min(h - 1, y + r)) m = max(m, t[i * w + x]); o[y * w + x] = m }
+        return o
+    }
+
+    /** (2r+1)×(2r+1) kutu ortalaması; kenarda en yakın piksel yinelenir. */
+    private fun box(a: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        val t = FloatArray(a.size); val o = FloatArray(a.size); val n = 2f * r + 1
+        parallelFor(h) { y -> val b = y * w; var s = 0f; for (i in -r..r) s += a[b + i.coerceIn(0, w - 1)]
+            for (x in 0 until w) { t[b + x] = s / n; s += a[b + min(x + r + 1, w - 1)] - a[b + max(x - r, 0)] } }
+        val s = FloatArray(w); for (i in -r..r) { val b = i.coerceIn(0, h - 1) * w; for (x in 0 until w) s[x] += t[b + x] }
+        for (y in 0 until h) { val p = min(y + r + 1, h - 1) * w; val q = max(y - r, 0) * w; for (x in 0 until w) { o[y * w + x] = s[x] / n; s[x] += t[p + x] - t[q + x] } }
+        return o
+    }
+
     /** Yerel ortalamaya dayalı uyarlamalı eşikleme (integral görüntü). Eşitsiz aydınlatmada işe yarar. */
     fun adaptiveThreshold(g: GrayImage, window: Int = 0, k: Float = 0.12f): GrayImage {
         val w = g.width; val h = g.height
