@@ -70,6 +70,24 @@ class PapyrioTest {
         assertNotNull(dev.wait(Until.findObject(By.text("Share as PDF")), 20_000), "belge sayfası açılmadı")
     }
 
+    /** Basılı numaralar gerçekten okunur; atlanan yaprak kitap ekranında görünür ve "Not missing" ile kalıcı olarak kapanır. */
+    @Test fun t5_missingPages() = runBlocking<Unit> {
+        val c = app.container; val id = c.repo.createBook("Missing pages", "", "", "", "en", langAuto = false)
+        val words = "harbour winter letter garden silver morning captain window bridge candle market river soldier paper stone village evening doctor island mountain".split(" ")
+        for (n in listOf(41, 42, 43, 46, 47)) {
+            val b = android.graphics.Bitmap.createBitmap(1240, 1754, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }; val cv = android.graphics.Canvas(b); val r = java.util.Random(n.toLong())
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 38f; typeface = android.graphics.Typeface.SERIF }
+            for (l in 0 until 12) cv.drawText(List(7) { words[r.nextInt(words.size)] }.joinToString(" "), 130f, 260f + l * 62, p); cv.drawText("$n", 600f, 1660f, p)
+            val f = File(app.cacheDir, "n$n.jpg"); f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+            val pg = c.runner.process(assertNotNull(c.repo.importImage(id, Uri.fromFile(f))), EngineChoice.PADDLE).getOrThrow(); println("SONUC numara $n -> ${pg.printed}")
+        }
+        c.runner.releaseEngines()
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        assertNotNull(dev.wait(Until.findObject(By.text("Missing pages")), 60_000)).click(); val warn = "Pages 44–45 seem to be missing."
+        val seen = dev.wait(Until.findObject(By.text(warn)), 30_000); Thread.sleep(1500); shot("10-eksik"); assertNotNull(seen, "uyarı yok")
+        dev.findObject(By.text("Not missing")).click(); assertTrue(dev.wait(Until.gone(By.text(warn)), 10_000)); assertTrue(c.prefs.gapHidden(id, "43-46"))
+    }
+
     @Test fun t2_opensInPapyrio() {
         openBook(); shot("2-kitap")
         assertNotNull(dev.wait(Until.findObject(By.text("Open in Papyrio")), 10_000), "Papyrio'da aç düğmesi yok").click()
