@@ -67,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tr.kitapocr.AppContainer
 import tr.kitapocr.data.PageLite
+import tr.kitapocr.data.gaps
 import tr.kitapocr.export.ExportKind
 
 private const val PAPYRIO = "app.papyrio.reader"
@@ -159,6 +160,8 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
         r.exceptionOrNull()?.let { Toast.makeText(ctx, tx("Dışa aktarma hatası: ${it.message}", "Export error: ${it.message}"), Toast.LENGTH_LONG).show() }
     } }
 
+    var gapTick by remember { mutableStateOf(0) }
+    val gaps = remember(pages, gapTick) { pages.gaps().filter { !c.prefs.gapHidden(bookId, it.second.key) } }
     val b = book
     val running = c.isActive(bookId) && done + errors < total
 
@@ -190,6 +193,16 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                     if (b != null && !b.doc) Text(listOf(b.author, b.publisher, b.year, b.isbn.takeIf { it.isNotBlank() }?.let { "ISBN $it" }).filter { !it.isNullOrBlank() }.joinToString(" · ").ifEmpty { tx("Künye bilgisi yok", "No book details") }, style = MaterialTheme.typography.bodyMedium)
                     Text(tx("$total sayfa · $done tamamlandı", "$total ${if (total == 1) "page" else "pages"} · $done done") + if (errors > 0) tx(" · $errors hata", " · $errors failed") else "", style = MaterialTheme.typography.titleSmall)
                     LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, Modifier.fillMaxWidth())
+                    if (b != null && !b.doc) for ((pg, g) in gaps.take(5)) Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 10.dp)) {
+                            Text(gapText(g), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
+                            Row {
+                                TextButton({ nav.navigate("page/${pg.id}") }) { Text(tx("${g.before}. sayfaya git", "Go to page ${g.before}")) }
+                                TextButton({ c.prefs.hideGap(bookId, g.key); gapTick++ }) { Text(if (g.mixed) tx("Sıra doğru", "Order is right") else tx("Eksik değil", "Not missing")) }
+                            }
+                        }
+                    }
+                    if (b != null && !b.doc && gaps.size > 5) Text(tx("Atlanan başka sayfalar da var (${gaps.size - 5}).", "There are more skipped pages (${gaps.size - 5})."), style = MaterialTheme.typography.bodySmall)
                     busy?.let { Text(it, color = MaterialTheme.colorScheme.primary); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     if (exportProgress >= 0f) { Text(tx("Dışa aktarılıyor…", "Exporting…"), color = MaterialTheme.colorScheme.primary); LinearProgressIndicator(progress = { exportProgress }, Modifier.fillMaxWidth()) }
                     if (b?.doc == true && done > 0) {

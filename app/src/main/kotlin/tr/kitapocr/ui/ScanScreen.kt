@@ -85,6 +85,7 @@ import tr.kitapocr.AppContainer
 import tr.kitapocr.core.FrameDiff
 import tr.kitapocr.core.PageTurnDetector
 import tr.kitapocr.data.CacheGuard
+import tr.kitapocr.data.gaps
 import tr.kitapocr.core.Isbn
 import tr.kitapocr.core.decodeLuma
 import tr.kitapocr.ocr.BitmapIo
@@ -356,6 +357,9 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                     liveLowCount = liveWords.count { it.conf < low }
                     liveNeedsRetry = liveLowCount >= 3 || liveWords.size < 5 || warn != null || pairFailed
                 } else { liveWords = emptyList(); liveDup = false; liveLowCount = 0; liveNeedsRetry = true }
+                // yaprak atlandıysa kitap henüz açıkken söyle
+                val gap = if (done == null || doc) null else c.repo.pageLites(bookId).gaps().lastOrNull { it.first.id in ids && !c.prefs.gapHidden(bookId, it.second.key) }?.second
+                if (gap != null) liveNeedsRetry = true
                 val tail = done?.ocrText.orEmpty().trimEnd()
                 status = when {
                     done == null -> tx("OCR hatası: ${result.exceptionOrNull()?.message}. Tekrar tarayın ya da devam edin; sayfanın fotoğrafı saklandı.", "OCR error: ${result.exceptionOrNull()?.message}. Scan again or continue; the photo was kept.")
@@ -365,7 +369,7 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                     liveWords.isEmpty() -> tx("Bu sayfada yazı bulunamadı.", "No text found on this page.")
                     liveLowCount > 0 -> (if (pair != null) tx("Çift sayfa: ", "Two pages: ") else "") + tx("${liveWords.size} kelime okundu, $liveLowCount tanesi (turuncu) düşük güvenli.", "${liveWords.size} words read, $liveLowCount (orange) low confidence.")
                     else -> (if (pair != null) tx("Çift sayfa: ", "Two pages: ") else "") + tx("${liveWords.size} kelime okundu, düşük güvenli kelime yok.", "${liveWords.size} words read, none with low confidence.")
-                } + if (tail.isNotEmpty() && tail.last() in "-\u2010\u2011\u2013\u00AD") tx(" Son sözcük bölünmüş; sonraki sayfayla birleştirilecek.", " The last word is split; it will be joined with the next page.") else ""
+                } + (gap?.let { "\n⚠ " + gapText(it) } ?: "") + if (tail.isNotEmpty() && tail.last() in "-\u2010\u2011\u2013\u00AD") tx(" Son sözcük bölünmüş; sonraki sayfayla birleştirilecek.", " The last word is split; it will be joined with the next page.") else ""
                 liveAction.tryReceive()
                 liveDone = true
                 beep(); delay(180); beep()

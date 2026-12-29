@@ -125,7 +125,7 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
         }
         val repaired = tr.kitapocr.core.Consensus.repairAll(raw.words)
         val words = if (prefs.stripPageNumbers) tr.kitapocr.core.PageNumbers.strip(repaired) else repaired
-        return raw.copy(words = words, text = tr.kitapocr.core.Dehyphenate.apply(words.toPlainText()))
+        return raw.copy(words = words, text = tr.kitapocr.core.Dehyphenate.apply(words.toPlainText()), printed = tr.kitapocr.core.PageSequence.printed(repaired))
     }
 
     /**
@@ -230,7 +230,7 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
                         status = PageStatus.DONE.name, engine = res.engine, language = tr.kitapocr.core.BookLang.tesseract(lang),
                         ocrJson = OcrJson.encodeToString(res), ocrText = res.text,
                         durationMs = res.durationMs, meanConf = res.meanConfidence, wordCount = res.words.size,
-                        processedPath = processedPath, error = null,
+                        processedPath = processedPath, error = null, printed = res.printed,
                         note = cur.note ?: if (HybridMerge.shaky(res.words)) tx("Fotoğraf titrek ya da çok bulanık; birçok sözcük yanlış okunmuş olabilir. Sayfayı yeniden çekin.", "The photo is shaky or too blurry; many words may be wrong. Capture this page again.") else null,
                         correctedText = cur.correctedText?.takeIf { it != res.text },
                     )

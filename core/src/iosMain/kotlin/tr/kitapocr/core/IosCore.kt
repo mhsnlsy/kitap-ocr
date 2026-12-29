@@ -83,7 +83,7 @@ class IosEngine(net: NativeNet, private val tess: NativeTess) {
             else -> { val a = t(); onProgress(0.3f); HybridMerge.mergeBest(a, paddle.recognize(img, { onProgress(0.3f + 0.7f * it) }, onWords)) { t(ImageOps.readable(img).toRgb()) } }
         }
         val fixed = Consensus.repairAll(raw.words); val words = if (stripNumbers) PageNumbers.strip(fixed) else fixed
-        return raw.copy(words = words, text = Dehyphenate.apply(words.toPlainText()))
+        return raw.copy(words = words, text = Dehyphenate.apply(words.toPlainText()), printed = PageSequence.printed(fixed))
     }
 }
 
@@ -100,6 +100,10 @@ object IosCore {
         return o.toData()
     }
     fun rotated(img: RasterImage, quarters: Int) = Orientation.rotateCw(img, quarters)
+    /** Basılı sayfa numarası; yoksa 0. */
+    fun printed(r: OcrPageResult): Int = r.printed ?: 0
+    /** [numbers] içinde 0: numara yok. */
+    fun gaps(numbers: List<Int>): List<PageGap> = PageSequence.gaps(numbers.map { if (it > 0) it else null })
     fun shaky(r: OcrPageResult): Boolean = HybridMerge.shaky(r.words)
     fun encode(r: OcrPageResult): String = json.encodeToString(r)
     fun decode(s: String): OcrPageResult? = runCatching { json.decodeFromString<OcrPageResult>(s) }.getOrNull()

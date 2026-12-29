@@ -19,6 +19,14 @@ struct PaylasPenceresi: UIViewControllerRepresentable {
     func updateUIViewController(_ v: UIActivityViewController, context: Context) {}
 }
 
+/// Atlanan sayfa uyarısı
+func boslukYazisi(_ g: PageGap) -> String {
+    let a = Int(g.after), b = Int(g.before), n = Int(g.missing)
+    if g.mixed { return tx("\(a). sayfadan sonra \(b). sayfa geliyor; sıra karışmış olabilir.", "Page \(b) comes after page \(a); the order may be mixed up.") }
+    if b - a - 1 == n { return n == 1 ? tx("\(a + 1). sayfa eksik görünüyor (boş sayfa da olabilir).", "Page \(a + 1) seems to be missing (it may be a blank page).") : tx("\(a + 1)–\(b - 1). sayfalar eksik görünüyor.", "Pages \(a + 1)–\(b - 1) seem to be missing.") }
+    return tx("\(a) ile \(b). sayfalar arasında \(n) sayfa eksik görünüyor.", "\(n) page(s) seem to be missing between pages \(a) and \(b).")
+}
+
 struct KitapGorunumu: View {
     let id: UUID
     @EnvironmentObject var depo: Depo
@@ -61,6 +69,14 @@ struct KitapGorunumu: View {
             VStack(alignment: .leading, spacing: 14) {
                 let kunyeYazi = [k.yazar, k.yayinevi, k.yil].filter { !$0.isEmpty }.joined(separator: ", ")
                 if !kunyeYazi.isEmpty { Text(kunyeYazi).font(.subheadline).foregroundColor(.secondary) }
+                let bosluk = k.bosluklar
+                ForEach(bosluk.prefix(5), id: \.bosluk.key) { b in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(boslukYazisi(b.bosluk), systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundColor(.orange)
+                        Button(b.bosluk.mixed ? tx("Sıra doğru", "Order is right") : tx("Eksik değil", "Not missing")) { depo.degistir(id) { $0.gecilen = ($0.gecilen ?? []) + [b.bosluk.key] } }.font(.subheadline)
+                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange.opacity(0.12)).cornerRadius(10)
+                }
+                if bosluk.count > 5 { Text(tx("Atlanan başka sayfalar da var (\(bosluk.count - 5)).", "There are more skipped pages (\(bosluk.count - 5)).")).font(.footnote).foregroundColor(.secondary) }
                 if !(k.belgeMi && k.tamam > 0) { Button { tara = true } label: { Label(tx("Sayfa tara", "Scan pages"), systemImage: "camera.viewfinder").font(.headline).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent) }
                 if k.belgeMi && k.tamam > 0 {
                     Button { uret(k, ac: false) { [try Cikti.dosyaYaz($0, "pdf", Cikti.gorselPdf($0))] } } label: { Label(tx("PDF olarak paylaş", "Share as PDF"), systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent).disabled(mesgul != nil)
