@@ -1,13 +1,13 @@
 #!/bin/bash
 # App Store ekran görüntüleri: 6,9 inç iPhone ve 13 inç iPad simülatöründe, iki dilde. Kullanım: magaza-gorselleri.sh UYGULAMA.app ÇIKTI
-APP=$1; C=$2; B=app.papyrio.scan; O=$(dirname "$0")/Testler/ornek; mkdir -p "$C"
+APP=$1; C=$2; B=app.papyrio.scan; O=$(cd "$(dirname "$0")" && pwd)/Testler/ornek; mkdir -p "$C"
 RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys;print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['isAvailable'] and r['platform']=='iOS'][-1])")
-for t in telefon:iPhone-17-Pro-Max telefon:iPhone-16-Pro-Max tablet:iPad-Pro-13-inch; do
+for t in ${CIHAZLAR:-telefon:iPhone-17-Pro-Max telefon:iPhone-16-Pro-Max tablet:iPad-Pro-13-inch}; do
   ad=${t%%:*}; [ -e "$C/$ad.tamam" ] && continue
   T=$(xcrun simctl list devicetypes | grep -oE "com.apple.CoreSimulator.SimDeviceType.${t#*:}[A-Za-z0-9-]*" | tail -1); [ -z "$T" ] && continue
   D=$(xcrun simctl create "magaza-$ad" "$T" "$RT") || continue
   echo "$ad $T"; xcrun simctl bootstatus "$D" -b >/dev/null; sleep 15; touch "$C/$ad.tamam"
-  xcrun simctl status_bar "$D" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularMode active --cellularBars 4 --operatorName ""
+  xcrun simctl status_bar "$D" override --time 9:41 --batteryState discharging --batteryLevel 100 --wifiBars 3 --cellularMode active --cellularBars 4 --operatorName ""
   for dil in tr en; do
     if [ $dil = tr ]; then L="-AppleLanguages (tr) -AppleLocale tr_TR"; S="sayfa01 sayfa02 kivrik1"; F=sayfa01; else L="-AppleLanguages (en) -AppleLocale en_GB"; S="en1 en2"; F=en1; fi
     K=$(mktemp -d); for s in $S; do cp "$O/$s.jpg" "$K/"; done; Y=$(mktemp -d); cp "$O/${S##* }.jpg" "$Y/"

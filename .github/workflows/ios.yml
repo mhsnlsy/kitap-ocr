@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       makine: { default: macos-15, description: "Mac makinesi" }
+      cihazlar: { default: "", description: "Yalnız bu cihazlar, örn. telefon:iPhone-17-Pro-Max" }
       magaza: { type: boolean, default: false, description: "Yalnız App Store ekran görüntüleri" }
 permissions:
   contents: read
@@ -27,7 +28,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build -project ios/KitapOCR.xcodeproj -scheme KitapOCR -configuration Release -destination "generic/platform=iOS Simulator" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO ARCHS=$(uname -m) ONLY_ACTIVE_ARCH=NO 2>&1 | tee xc.log | grep -E "error:|BUILD |Undefined" || { tail -40 xc.log | cut -c1-500; exit 1; }
-          A=$(find dd/Build/Products -name "KitapOCR.app" | head -1); ls "$A" | grep -i privacy; ios/magaza-gorselleri.sh "$A" magaza-c
+          A=$(find dd/Build/Products -name "KitapOCR.app" | head -1); ls "$A" | grep -i privacy; CIHAZLAR="${{ inputs.cihazlar }}" ios/magaza-gorselleri.sh "$A" magaza-c
           cd magaza-c; ls; for f in *.png; do sips -s format jpeg -s formatOptions 70 $f --out ${f%.png}.jpg >/dev/null; done; rm -f *.png; zip -q9 ../c.zip *; cd ..; ls -la c.zip; echo "@@BAS"; base64 -b 180 -i c.zip; echo "@@SON"
       - name: Test
         if: ${{ !inputs.magaza }}
