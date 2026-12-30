@@ -51,7 +51,16 @@ targets:
     sources: [{ path: Testler, excludes: [ornek] }, { path: Testler/ornek, type: folder, buildPhase: resources }]
     dependencies: [{ target: KitapOCR }]
     settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
+  ArayuzTesti:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ArayuzTesti]
+    dependencies: [{ target: KitapOCR }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES } }
 schemes:
+  Arayuz:
+    build: { targets: { KitapOCR: all, ArayuzTesti: [test] } }
+    test: { targets: [ArayuzTesti], config: Release }
   KitapOCR:
     build: { targets: { KitapOCR: all, Testler: [test] } }
     test: { targets: [Testler], config: Release }

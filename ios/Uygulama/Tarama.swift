@@ -125,6 +125,7 @@ struct Onizleme: UIViewRepresentable {
             super.layoutSubviews()
             guard let y = window?.windowScene?.interfaceOrientation else { return }
             switch y { case .landscapeLeft: Kamera.yon = .landscapeLeft; case .landscapeRight: Kamera.yon = .landscapeRight; case .portraitUpsideDown: Kamera.yon = .portraitUpsideDown; default: Kamera.yon = .portrait }
+            if let d = ProcessInfo.processInfo.environment["YON_DOSYA"] { try? "\(Kamera.yon.rawValue)".write(toFile: d, atomically: true, encoding: .utf8) }  // yalnız test
             if let c = k.connection, c.isVideoOrientationSupported, c.videoOrientation != Kamera.yon { c.videoOrientation = Kamera.yon }
         }
     }
