@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       makine: { default: macos-15, description: "Mac makinesi" }
+      magaza: { type: boolean, default: false, description: "Yalnız App Store ekran görüntüleri" }
 permissions:
   contents: read
 jobs:
@@ -18,9 +19,18 @@ jobs:
         with: { path: "~/.konan\n~/.gradle/caches\nios/parcalar/indir\nios/parcalar/tess-iphonesimulator\nios/parcalar/tess-iphoneos\nios/parcalar/native\nios/parcalar/ort\nios/parcalar/onnxruntime.xcframework", key: "ios-2-${{ runner.arch }}-${{ hashFiles('app/src/main/cpp/*', 'ios/hazirla.sh') }}" }
       - run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version; curl -fsSL --retry 4 https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip -o /tmp/x.zip; echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  /tmp/x.zip" | shasum -a 256 -c; unzip -q /tmp/x.zip -d /tmp; echo /tmp/xcodegen/bin >> $GITHUB_PATH; which cmake ninja || brew install cmake ninja
       - run: ios/hazirla.sh simulator
-      - run: T=iosSimulatorArm64Test; [ "$(uname -m)" = x86_64 ] && T=iosX64Test; ./gradlew :core:$T || true; grep -ho "<failure message=\"[^>]*" core/build/test-results/$T/*.xml | head -c 5000
+      - if: ${{ !inputs.magaza }}
+        run: T=iosSimulatorArm64Test; [ "$(uname -m)" = x86_64 ] && T=iosX64Test; ./gradlew :core:$T || true; grep -ho "<failure message=\"[^>]*" core/build/test-results/$T/*.xml | head -c 5000
       - run: cd ios && xcodegen generate
+      - name: App Store ekran görüntüleri
+        if: ${{ inputs.magaza }}
+        run: |
+          set -o pipefail
+          xcodebuild build -project ios/KitapOCR.xcodeproj -scheme KitapOCR -configuration Release -destination "generic/platform=iOS Simulator" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO ARCHS=$(uname -m) ONLY_ACTIVE_ARCH=NO 2>&1 | tee xc.log | grep -E "error:|BUILD |Undefined" || { tail -40 xc.log | cut -c1-500; exit 1; }
+          A=$(find dd/Build/Products -name "KitapOCR.app" | head -1); ls "$A" | grep -i privacy; ios/magaza-gorselleri.sh "$A" magaza-c
+          cd magaza-c; ls; for f in *.png; do sips -s format jpeg -s formatOptions 70 $f --out ${f%.png}.jpg >/dev/null; done; rm -f *.png; zip -q9 ../c.zip *; cd ..; ls -la c.zip; echo "@@BAS"; base64 -b 180 -i c.zip; echo "@@SON"
       - name: Test
+        if: ${{ !inputs.magaza }}
         run: |
           mkdir -p cikti; xcrun simctl list devices available | grep -E "iPhone (SE|1[67]|Air)" | head -5
           D=$(xcrun simctl create kucuk com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation $(xcrun simctl list runtimes -j | python3 -c "import json,sys;print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['isAvailable'] and r['platform']=='iOS'][-1])"))
@@ -28,6 +38,7 @@ jobs:
           set -o pipefail
           TEST_RUNNER_CIKTI=$PWD/cikti xcodebuild test -project ios/KitapOCR.xcodeproj -scheme KitapOCR -destination "id=$D" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO ARCHS=$(uname -m) 2>&1 | tee xc.log | grep -E "error:|warning: .*Uygulama|SONUC|SURE|METIN|Test Case|TEST |ORT|ld: |Undefined|XCTAssert" | grep -v "^ld: warning" | sort -u | head -80 || { tail -60 xc.log | cut -c1-600; exit 1; }
       - name: Ekran
+        if: ${{ !inputs.magaza }}
         timeout-minutes: 25
         run: |
           B=app.papyrio.scan; APP=$(find dd/Build/Products -name "KitapOCR.app" | head -1); xcrun simctl install $D "$APP"; mkdir -p o; cp ios/Testler/ornek/{sayfa01,sayfa02,cift1,kivrik1}.jpg o/
@@ -45,12 +56,14 @@ jobs:
           for e in ayar kunye sayfa; do xcrun simctl launch $D $B -ekran $e $EN; sleep 5; cek 7-en-$e; xcrun simctl terminate $D $B; done
           xcrun simctl launch $D $B -ekran tara $EN; sleep 25; cek 7-en-tara
       - name: Kayda yaz
+        if: ${{ !inputs.magaza }}
         run: |
           cd cikti; for f in *.png; do sips -Z 900 -s format jpeg -s formatOptions 45 $f --out ${f%.png}.jpg >/dev/null; done; rm -f *.png; zip -q9 ../c.zip *; cd ..; ls -la c.zip; echo "@@BAS"; base64 -b 180 -i c.zip; echo "@@SON"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: cikti, path: "cikti\nxc.log" }
       - name: Aygıt derlemesi
+        if: ${{ !inputs.magaza }}
         run: |
           ios/hazirla.sh device; cd ios; set -o pipefail
           xcodebuild build -project KitapOCR.xcodeproj -scheme KitapOCR -configuration Release -destination generic/platform=iOS -derivedDataPath ../dd2 CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error:|BUILD |Undefined"
