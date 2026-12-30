@@ -19,6 +19,13 @@ for t in ${CIHAZLAR:-telefon:iPhone-17-Pro-Max telefon:iPhone-16-Pro-Max tablet:
     xcrun simctl launch "$D" $B -ornek -ekran kitap $L; sleep 75; cek 3
     xcrun simctl launch "$D" $B -ekran sayfa $L; sleep 7; cek 2
     xcrun simctl launch "$D" $B -ekran ayar $L; sleep 5; cek 4
+    # yan tutulan iPad: kamera yönü (3 sağ, 4 sol) ve ekranlar
+    if [ $ad = tablet ] && [ $dil = tr ]; then
+      for y in 1 2; do for e in tara kitap sayfa; do
+        xcrun simctl launch "$D" $B -ornek -ekran $e -yan $y $L; sleep 40
+        [ $e = tara ] && echo "KAMERA-YON yan=$y: $(cat "$(xcrun simctl get_app_container "$D" $B data)/tmp/yon.txt" 2>&1)"; cek "yan$y-$e"
+      done; done
+    fi
   done
   xcrun simctl delete "$D"
 done
