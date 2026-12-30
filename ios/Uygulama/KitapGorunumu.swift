@@ -42,7 +42,7 @@ struct KitapGorunumu: View {
     @State private var hata: String?
     @State private var bilgi: String?
     @State private var kirp: Sayfa?
-    private let izgara = [GridItem(.adaptive(minimum: 100), spacing: 12)]
+    private let izgara = [GridItem(.adaptive(minimum: tablet ? 150 : 100), spacing: tablet ? 18 : 12)]
 
     var body: some View {
         ZStack { Renk.zemin.ignoresSafeArea(); if let k = depo.kitap(id) { icerik(k) } }
@@ -104,7 +104,7 @@ struct KitapGorunumu: View {
                     }
                 } else if bek > 0 { Button { motor.baslat(id) } label: { Label(tx("Bekleyen \(bek) sayfayı oku", "Read \(bek) waiting page(s)"), systemImage: "play") } }
                 LazyVGrid(columns: izgara, spacing: 14) { ForEach(Array(k.sayfalar.enumerated()), id: \.element.id) { i, s in kutu(k, i, s) } }
-            }.padding(16)
+            }.padding(16).sutun()
         }
     }
 
@@ -233,7 +233,7 @@ struct SayfaGorunumu: View {
                     TextEditor(text: $metin).focused($yaziyor).font(.system(.body, design: .serif)).frame(minHeight: 340).seffafYazi().padding(8).background(Renk.kart).cornerRadius(8).accessibilityLabel(tx("Sayfa metni", "Page text"))
                     HStack { Button(tx("Düzeltmeyi kaydet", "Save correction")) { depo.degistir(kitap, sayfa) { $0.duzeltilmis = metin == $0.metin ? nil : metin }; motor.tekrarBak(kitap, sayfa); yaziyor = false }.buttonStyle(.borderedProminent).disabled(metin == s.gecerliMetin)
                         if s.duzeltilmis != nil { Button(tx("Geri al", "Undo")) { depo.degistir(kitap, sayfa) { $0.duzeltilmis = nil }; metin = s.metin }.buttonStyle(.bordered) } }
-                }.padding(16) }
+                }.padding(16).sutun() }
                 .fullScreenCover(isPresented: $kirp) { KirpmaGorunumu(kitap: kitap, sayfa: sayfa) }
                 .onAppear { yukle(s) }.onChange(of: s.metin) { _ in yukle(depo.sayfa(kitap, sayfa) ?? s) }
             }

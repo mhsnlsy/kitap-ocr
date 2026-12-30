@@ -7,6 +7,10 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
     let oturum = AVCaptureSession()
     @Published var sorun: String?
     @Published var isikVar = false
+    /// Ekranın yönü (telefonda hep dik; iPad yan tutulabilir). Önizleme ana iş parçacığında günceller.
+    static var yon: AVCaptureVideoOrientation = .portrait
+    /// Yatay gelen kareyi ekrana göre dikleştiren saat yönü çeyrek sayısı
+    private static var ceyrek: Int32 { switch yon { case .landscapeRight: return 0; case .landscapeLeft: return 2; case .portraitUpsideDown: return 3; default: return 1 } }
     var hazir: (() -> Void)?        // sayfa yeni ve sabit (ana iş parçacığı)
     var barkod: ((String) -> Void)?
     /// Belge kipi: çerçeve için köşeler (0..1, dik önizlemeye göre) ve önizleme oranı
@@ -55,7 +59,7 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
         kare.async { self.izle = false; self.cekilen = self.son }
         kuyruk.async { guard self.oturum.isRunning else { DispatchQueue.main.async { f(nil) }; return }
             self.cekildi = f; let s = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg]); s.isHighResolutionPhotoEnabled = true; s.flashMode = .off
-            if let c = self.foto.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = .portrait }
+            if let c = self.foto.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = Kamera.yon }
             self.foto.capturePhoto(with: s, delegate: self) }
     }
     func photoOutput(_ o: AVCapturePhotoOutput, didFinishProcessingPhoto p: AVCapturePhoto, error: Error?) { let d = error == nil ? p.fileDataRepresentation() : nil; DispatchQueue.main.async { let f = self.cekildi; self.cekildi = nil; f?(d) } }
@@ -93,14 +97,14 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
                 }
             }
         }
-        let q = IosCore.shared.edges(rgb: d, w: Int32(kw), h: Int32(kh), quarters: w > h ? 1 : 0); let tamam = sabit.feed(q: q, now: Int64(t * 1000))
+        let q = IosCore.shared.edges(rgb: d, w: Int32(kw), h: Int32(kh), quarters: w > h ? Kamera.ceyrek : 0); let tamam = sabit.feed(q: q, now: Int64(t * 1000))
         var g: [CGPoint]?
         if let m = sabit.shown {
             var l: [CGPoint] = []
             for i in 0..<4 { let px = m.p.get(index: Int32(i * 2)), py = m.p.get(index: Int32(i * 2 + 1)); l.append(CGPoint(x: CGFloat(px), y: CGFloat(py))) }
             g = l
         }
-        let r: CGFloat = CGFloat(min(w, h)) / CGFloat(max(w, h))
+        let yan = Kamera.ceyrek % 2 == 0, r: CGFloat = yan ? CGFloat(max(w, h)) / CGFloat(min(w, h)) : CGFloat(min(w, h)) / CGFloat(max(w, h))
         DispatchQueue.main.async { self.kose = g; self.oran = r }
         return tamam
     }
@@ -109,9 +113,23 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
 
 struct Onizleme: UIViewRepresentable {
     let oturum: AVCaptureSession; var doldur = false
-    final class V: UIView { override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }; var k: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer } }
+    final class V: UIView { override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }; var k: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+        private var dinle: NSObjectProtocol?
+        override func didMoveToWindow() {
+            super.didMoveToWindow(); setNeedsLayout()
+            if let d = dinle { NotificationCenter.default.removeObserver(d); dinle = nil }
+            // baş aşağı çevrilince boyut değişmez, bu yüzden dönüş ayrıca dinlenir
+            if window != nil { dinle = NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { [weak self] _ in DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.setNeedsLayout() } } }
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let y = window?.windowScene?.interfaceOrientation else { return }
+            switch y { case .landscapeLeft: Kamera.yon = .landscapeLeft; case .landscapeRight: Kamera.yon = .landscapeRight; case .portraitUpsideDown: Kamera.yon = .portraitUpsideDown; default: Kamera.yon = .portrait }
+            if let c = k.connection, c.isVideoOrientationSupported, c.videoOrientation != Kamera.yon { c.videoOrientation = Kamera.yon }
+        }
+    }
     func makeUIView(context: Context) -> V { let v = V(); v.backgroundColor = .black; v.k.session = oturum; v.k.videoGravity = doldur ? .resizeAspectFill : .resizeAspect; return v }
-    func updateUIView(_ v: V, context: Context) {}
+    func updateUIView(_ v: V, context: Context) { v.setNeedsLayout() }
 }
 
 struct BarkodGorunumu: View {
@@ -197,7 +215,7 @@ struct TaramaGorunumu: View {
                     }
                 } else if kamera.sorun != nil { Button { if AVCaptureDevice.authorizationStatus(for: .video) == .denied, let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } else { kapat() } } label: { Text(AVCaptureDevice.authorizationStatus(for: .video) == .denied ? tx("Ayarları aç", "Open Settings") : tx("Kapat", "Close")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
                 } else { Button { cek() } label: { Text(tx("Şimdi çek", "Capture now")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(asama == .bekliyor ? Renk.vurguUstu : .white.opacity(0.6)) }.buttonStyle(.borderedProminent).disabled(asama != .bekliyor || kamera.sorun != nil) }
-            }.padding(16)
+            }.padding(16).sutun(560)
         }.background(Color.black.ignoresSafeArea()).foregroundColor(.white).environment(\.colorScheme, .dark).tint(Renk.vurgu)
         .onAppear { kamera.belge = belge; Motor.ortak.durdur(); UIApplication.shared.isIdleTimerDisabled = true; kamera.hazir = { if asama == .bekliyor { cek() } }; kamera.ac(); kamera.bekle(ayni: true); if Ornek.sahteFoto != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { cek() } } }
         .onDisappear { kamera.isik(false); kamera.kapat(); UIApplication.shared.isIdleTimerDisabled = false }

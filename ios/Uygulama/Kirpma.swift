@@ -27,7 +27,7 @@ struct KirpmaGorunumu: View {
                     Button { kapat() } label: { Text(tx("Vazgeç", "Cancel")).frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
                     Button { uygula() } label: { Text(tx("Uygula", "Apply")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
                 }
-            }.padding(16).disabled(ilerleme != nil || resim == nil)
+            }.padding(16).sutun(560).disabled(ilerleme != nil || resim == nil)
         }.background(Color.black.ignoresSafeArea()).foregroundColor(.white).environment(\.colorScheme, .dark).tint(Renk.vurgu).onAppear(perform: yukle)
     }
 

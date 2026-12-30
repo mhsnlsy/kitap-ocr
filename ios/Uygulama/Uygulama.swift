@@ -16,6 +16,12 @@ enum Renk {
     static let kart = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.129, green: 0.118, blue: 0.106, alpha: 1) : UIColor(red: 0.945, green: 0.925, blue: 0.886, alpha: 1) })
 }
 
+let tablet = UIDevice.current.userInterfaceIdiom == .pad
+extension View {
+    /// Tablette içerik okunur genişlikte ortalanır.
+    func sutun(_ en: CGFloat = 760) -> some View { frame(maxWidth: tablet ? en : .infinity).frame(maxWidth: .infinity) }
+}
+
 extension View {
     /// Liste ve formun gri zeminini kaldırır (iOS 15'te görünüm vekili, sonrasında resmî yol).
     @ViewBuilder func saydam() -> some View { if #available(iOS 16, *) { scrollContentBackground(.hidden).background(Renk.zemin.ignoresSafeArea()) } else { background(Renk.zemin.ignoresSafeArea()) } }
@@ -68,14 +74,14 @@ struct Kitaplik: View {
                     Text(tx("Sayfaları tara, metin telefonunda okunsun, dipnotları bağlı bir EPUB olarak al.", "Scan the pages, let your phone read them, and get an EPUB with working footnotes.")).font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
                     Button { belgeAc() } label: { Label(tx("Tek sayfa tara", "Scan a single page"), systemImage: "doc.viewfinder").frame(minWidth: 180, minHeight: 32) }.buttonStyle(.bordered)
                     Button { yeni = true } label: { Text(tx("İlk kitabı ekle", "Add your first book")).frame(minWidth: 180, minHeight: 32).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent).padding(.top, 6)
-                }.padding(32)
+                }.padding(32).sutun(520)
             } else {
                 List {
                     Section { Button { belgeAc() } label: { Label(tx("Tek sayfa tara", "Scan a single page"), systemImage: "doc.viewfinder").font(.body.weight(.medium)).foregroundColor(Renk.vurgu).frame(maxWidth: .infinity, minHeight: 34) }.listRowBackground(Renk.kart) }
                     Section { ForEach(depo.kitaplar) { k in
                         NavigationLink(tag: k.id, selection: $ac) { KitapGorunumu(id: k.id) } label: { satir(k) }.listRowBackground(Renk.kart)
                     } }
-                }.listStyle(.insetGrouped).saydam()
+                }.listStyle(.insetGrouped).saydam().sutun()
             }
         }
         .navigationTitle(tx("Kitaplarım", "My books"))

@@ -23,7 +23,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.papyrio.scan
-        TARGETED_DEVICE_FAMILY: "1,2"
+        TARGETED_DEVICE_FAMILY: "1" # mağazada şimdilik yalnız iPhone; iPad görselleri TARGETED_DEVICE_FAMILY=1,2 ile derlenir (ios.yml, magaza)
         SWIFT_OBJC_BRIDGING_HEADER: Uygulama/Native.h
         HEADER_SEARCH_PATHS: ["$(inherited)", "$(PROJECT_DIR)/../app/src/main/cpp"]
         CLANG_CXX_LANGUAGE_STANDARD: c++17
