@@ -18,6 +18,7 @@ fun AppNav(c: AppContainer, onTheme: (Int) -> Unit) {
         composable("compare/{id}", listOf(navArgument("id") { type = NavType.LongType })) { CompareScreen(c, nav, it.arguments!!.getLong("id")) }
         composable("scan/{id}", listOf(navArgument("id") { type = NavType.LongType })) { ScanScreen(c, nav, it.arguments!!.getLong("id")) }
         composable("crop/{id}", listOf(navArgument("id") { type = NavType.LongType })) { CropScreen(c, nav, it.arguments!!.getLong("id")) }
+        composable("edit/{id}", listOf(navArgument("id") { type = NavType.LongType })) { EditScreen(c, nav, it.arguments!!.getLong("id")) }
         composable("settings") { SettingsScreen(c, nav, onTheme) }
         composable("licenses") { LicensesScreen(nav) }
     }

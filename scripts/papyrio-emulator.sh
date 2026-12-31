@@ -9,6 +9,7 @@ adb install -r ../okur/app/build/outputs/apk/debug/app-debug.apk; adb shell pm g
 calis t2_opensInPapyrio
 calis t3_singlePage
 calis t5_missingPages
+calis t6_editBook
 adb shell pm grant $P android.permission.CAMERA
 calis t4_documentCamera
 mkdir -p ekran; adb pull /sdcard/Android/data/$P/files/. ekran/; ls ekran; exit $S

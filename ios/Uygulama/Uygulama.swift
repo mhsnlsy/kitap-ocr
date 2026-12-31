@@ -41,6 +41,7 @@ struct KokGorunum: View {
             case "kirp": KirpmaGorunumu(kitap: k.id, sayfa: k.sayfalar[0].id)
             case "tara": TaramaGorunumu(kitap: k.id)
             case "ayar": AyarGorunumu()
+            case "duzenle", "duzenle-oge", "duzenle-supheli", "duzenle-bolum", "duzenle-bul": NavigationView { Duzenle(kitap: k.id, ilk: e) }.navigationViewStyle(.stack)
             case "kunye": Kunye(kitap: k)
             default: NavigationView { KitapGorunumu(id: k.id) }.navigationViewStyle(.stack)
             }

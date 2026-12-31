@@ -242,11 +242,14 @@ object BookCompiler {
         val notes = foot.finish()
         if (sections.none { it.kind == SectionKind.TITLE }) titleFromMeta(meta)?.let { sections.add(0, it) }
         linkToc(entries, sections, pages.size)
-        // Kitaba ad verilmemişse iç kapaktaki büyük satırlardan alınır
+        return CompiledBook(named(meta, sections), sections, pages.size, notes)
+    }
+
+    /** Kitaba ad verilmemişse iç kapaktaki büyük satırlardan alınır. */
+    internal fun named(meta: BookMeta, sections: List<Section>): BookMeta {
         val guess = sections.filter { it.kind == SectionKind.TITLE }.flatMap { it.blocks }.filterIsInstance<Block.Lines>().filter { it.big.isNotEmpty() }
             .maxByOrNull { it.lines.size }?.let { b -> b.big.sorted().joinToString(" ") { b.lines[it] } }
-        val m = if (unnamed(meta.title) && !guess.isNullOrBlank()) meta.copy(title = guess) else meta
-        return CompiledBook(m, sections, pages.size, notes)
+        return if (unnamed(meta.title) && !guess.isNullOrBlank()) meta.copy(title = guess) else meta
     }
 
     private fun unnamed(t: String) = t.isBlank() || t in setOf("Adsız kitap", "Yeni kitap", "Untitled book", "New book", "Libro sin título", "Libro nuevo")

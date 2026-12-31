@@ -75,6 +75,11 @@ class Repository(private val ctx: Context, private val db: AppDatabase) {
     suspend fun requeueNotDone(bookId: Long) = db.pages().requeueNotDone(bookId)
 
     private fun bookDir(id: Long) = File(ctx.filesDir, "books/$id").also { it.mkdirs() }
+    /** Kullanıcının düzenlediği kitap; sayfalardan ayrı durur. */
+    private fun editFile(id: Long) = File(bookDir(id), "duzenleme.json")
+    fun hasEdit(id: Long) = editFile(id).exists()
+    fun readEdit(id: Long): tr.kitapocr.core.EditBook? = editFile(id).takeIf { it.exists() }?.let { f -> tr.kitapocr.core.EditBook.decode(f.readText()) ?: null.also { f.renameTo(File(f.path + ".okunamadi")) } }
+    @Synchronized fun writeEdit(id: Long, e: tr.kitapocr.core.EditBook?) { val f = editFile(id); if (e == null) f.delete() else { val t = File(f.path + ".tmp"); t.writeText(e.encode()); check(t.renameTo(f)) } }
     private fun origDir(id: Long) = File(bookDir(id), "orig").also { it.mkdirs() }
     private fun derivedDir(id: Long) = File(bookDir(id), "derived").also { it.mkdirs() }
 

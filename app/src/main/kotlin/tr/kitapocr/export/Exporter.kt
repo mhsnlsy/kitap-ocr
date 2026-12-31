@@ -17,6 +17,7 @@ import tr.kitapocr.core.JsonPage
 import tr.kitapocr.core.OcrPageResult
 import tr.kitapocr.core.PageLayoutText
 import tr.kitapocr.core.PdfWriter
+import tr.kitapocr.core.EditSession
 import tr.kitapocr.core.SourcePage
 import tr.kitapocr.core.TextExporters
 import tr.kitapocr.core.WordAligner
@@ -113,6 +114,20 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
         SourcePage(base, tr.kitapocr.core.Dehyphenate.apply(p.effectiveText), p.width, p.height, edited = p.correctedText != null || base.isEmpty())
     }) }
 
+    /** Düzenleme varsa kitabın bugünkü sayfalarına uydurulmuş hâliyle, yoksa taramadan yeni derlenmiş kitapla açılır. Yoğun iş: arka planda çağrılır. */
+    class Opened(val session: EditSession, /** Düzenlenen kitabın sayfa sırasıyla */ val pages: List<PageEntity?>)
+    suspend fun openEdit(book: BookEntity): Opened {
+        val all = repo.pageList(book.id); val pages = all.filter { it.dupOf == null }.ifEmpty { all }; val js = Json { ignoreUnknownKeys = true }
+        val src = pages.map { p -> if (p.effectiveText.isBlank() && p.status != tr.kitapocr.data.PageStatus.DONE.name) null else {
+            val base = p.ocrJson?.let { runCatching { js.decodeFromString<OcrPageResult>(it) }.getOrNull() }?.words.orEmpty()
+            SourcePage(base, tr.kitapocr.core.BookLang.with(book.language) { tr.kitapocr.core.Dehyphenate.apply(p.effectiveText) }, p.width, p.height, edited = p.correctedText != null || base.isEmpty()) } }
+        val s = EditSession.open(meta(book), pages.map { "${it.id}" }, src, pages.map { it.effectiveText }, repo.readEdit(book.id))
+        if (s.renewed) repo.writeEdit(book.id, s.edit)
+        val by = pages.associateBy { "${it.id}" }; return Opened(s, s.edit.pages.map { by[it.key] })
+    }
+    private fun meta(book: BookEntity) = BookMeta(book.title, book.author, book.publisher, book.year, book.language,
+        identifier = tr.kitapocr.core.Isbn.normalize(book.isbn)?.let { "urn:isbn:$it" } ?: ("urn:uuid:" + java.util.UUID.randomUUID()))
+
     /** Aynı OCR'dan EPUB ve PDF birlikte: ikisi de aynı sayfa seçimini, düzeltmeleri ve sırayı kullanır. Yeniden OCR yapılmaz. */
     suspend fun writeBoth(book: BookEntity, epub: OutputStream, pdf: OutputStream, onProgress: (Float) -> Unit = {}) {
         write(book, ExportKind.EPUB_TEXT, epub) { onProgress(it * .3f) }
@@ -152,8 +167,9 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
         require(pages.isNotEmpty()) { tx("Kitapta sayfa yok", "The book has no pages", "El libro no tiene páginas") }
         val needsText = kind !in setOf(ExportKind.PDF_IMAGES, ExportKind.ZIP, ExportKind.PDF_SEARCHABLE, ExportKind.EPUB_FXL)
         require(!needsText || pages.any { it.effectiveText.isNotBlank() }) { tx("Henüz okunmuş metin yok; önce OCR'ı çalıştırın", "No text has been read yet; read the pages first", "Todavía no se ha leído ningún texto; lee primero las páginas") }
-        val meta = BookMeta(book.title, book.author, book.publisher, book.year, book.language,
-            identifier = tr.kitapocr.core.Isbn.normalize(book.isbn)?.let { "urn:isbn:$it" } ?: ("urn:uuid:" + java.util.UUID.randomUUID()))
+        val meta = meta(book)
+        // kullanıcı kitabı düzenlediyse metin oradan alınır
+        val edited = if (repo.hasEdit(book.id) && kind in setOf(ExportKind.EPUB_TEXT, ExportKind.PDF_LAYOUT, ExportKind.TXT, ExportKind.HTML)) openEdit(book).session else null
         val coverPage = pages.firstOrNull { it.id == book.coverPageId } ?: pages.first()
         when (kind) {
             ExportKind.EPUB_FXL -> {
@@ -161,12 +177,12 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
                 val (cb, ce) = imageBytes(coverPage, false)
                 EpubWriter.write(out, meta, exs, cb, ce)
             }
-            ExportKind.EPUB_TEXT -> EpubWriter.writeText(out, compile(meta, pages))
-            ExportKind.PDF_LAYOUT -> layoutPdf(out, meta, ex(pages, false, book.language), onProgress)
+            ExportKind.EPUB_TEXT -> EpubWriter.writeText(out, edited?.edit?.compiled(meta) ?: compile(meta, pages))
+            ExportKind.PDF_LAYOUT -> layoutPdf(out, meta, ex(pages, false, book.language).let { l -> if (edited == null) l else l.mapIndexed { i, e -> ExportPage(e.index, e.widthPx, e.heightPx, e.imageExt, edited.words("${pages[i].id}", e.words), e.text, e.image) } }, onProgress)
             ExportKind.PDF_SEARCHABLE -> PdfWriter.write(out, meta, ex(pages, true, book.language), withText = true)
             ExportKind.PDF_IMAGES -> PdfWriter.write(out, meta, ex(pages, true, book.language), withText = false)
-            ExportKind.TXT -> out.write(TextExporters.txt(ex(pages, false, book.language)).toByteArray())
-            ExportKind.HTML -> out.write(TextExporters.html(meta, ex(pages, false, book.language)).toByteArray())
+            ExportKind.TXT -> out.write((edited?.edit?.plain() ?: TextExporters.txt(ex(pages, false, book.language))).toByteArray())
+            ExportKind.HTML -> out.write((edited?.edit?.html(meta) ?: TextExporters.html(meta, ex(pages, false, book.language))).toByteArray())
             ExportKind.JSON -> {
                 val js = Json { ignoreUnknownKeys = true }
                 val jp = pages.mapIndexed { i, p ->

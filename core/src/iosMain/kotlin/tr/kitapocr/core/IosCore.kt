@@ -87,6 +87,8 @@ class IosEngine(net: NativeNet, private val tess: NativeTess) {
     }
 }
 
+class EditLine(val key: String, val section: Int, val sectionKind: SectionKind, val block: Int, val note: Int, val kind: EditKind?, val text: String, val label: String, val printed: String, val level: Int, val page: Int)
+
 /** Swift'in kullandığı işlevler. */
 object IosCore {
     /** Sözlük dosyalarının (tr_words.txt, en_words.txt) klasörü. */
@@ -140,6 +142,25 @@ object IosCore {
     fun epub(lang: String, title: String, author: String, publisher: String, year: String, isbn: String, pages: List<SourcePage>): NSData {
         val b = ByteBuf(); EpubWriter.writeText(b, BookCompiler.compile(meta(lang, title, author, publisher, year, isbn), pages)); return b.toByteArray().toData()
     }
+    /** Düzenleme ekranı için kitabı açar; [pages] içinde okunmayı bekleyen sayfa null, [old] kayıtlı düzenleme. */
+    @Throws(Throwable::class)
+    fun openEdit(lang: String, title: String, author: String, publisher: String, year: String, isbn: String, keys: List<String>, pages: List<SourcePage?>, texts: List<String>, old: String?): EditSession =
+        EditSession.open(meta(lang, title, author, publisher, year, isbn), keys, pages, texts, old?.let { EditBook.decode(it) })
+    @Throws(Throwable::class)
+    fun epubOf(lang: String, title: String, author: String, publisher: String, year: String, isbn: String, book: EditBook): NSData {
+        val b = ByteBuf(); EpubWriter.writeText(b, book.compiled(meta(lang, title, author, publisher, year, isbn))); return b.toByteArray().toData()
+    }
+    /** Düzenleme listesinin satırları: bölüm adı (block ve note 0), öğe ya da dipnot. */
+    fun rows(b: EditBook): List<EditLine> = b.sections.flatMap { s ->
+        val own = s.kind == SectionKind.BODY && s.blocks.firstOrNull()?.kind == EditKind.CHAPTER; val live = s.blocks.filter { !it.blank }
+        (if (own) emptyList() else listOf(EditLine("s${s.id}", s.id, s.kind, 0, 0, null, s.title, "", "", 1, 0))) +
+            live.map { EditLine("b${it.id}", s.id, s.kind, it.id, 0, it.kind, b.display(it), "", it.printed, it.level, it.page) } +
+            live.flatMap { b.notesOf(it) }.distinctBy { it.id }.map { EditLine("n${it.id}", s.id, s.kind, 0, it.id, null, it.text, it.label, "", 1, it.page) }
+    }
+    fun spans(b: EditBook, text: String, find: String, lang: String, case: Boolean, whole: Boolean): List<Int> = b.spans(text, find, lang, case, whole)
+    /** Bölümün ilk ve son sayfası; yoksa boş. */
+    fun pagesOf(s: EditSection): List<Int> { val n = s.blocks.flatMap { it.pieces }.map { it.page }.filter { it > 0 }; return if (n.isEmpty()) emptyList() else listOf(n.min(), n.max()) }
+
     fun pdfWords(words: List<WordBox>, w: Double, h: Double, measure: (String) -> Double): List<PdfWord> =
         PageLayoutText.place(words, w.toFloat(), h.toFloat()) { measure(it).toFloat() }.map { PdfWord(it.text, it.x.toDouble(), it.baseline.toDouble(), it.size.toDouble(), it.scaleX.toDouble()) }
     /** Sayfaların düz metni; üst başlıklar atılmış, sayfa sonu tireleri birleştirilmiş. */

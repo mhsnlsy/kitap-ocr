@@ -89,6 +89,7 @@ struct KitapGorunumu: View {
                 }
                 if k.tamam > 0 && !k.belgeMi {
                     Button { uret(k, ac: true) { [try Cikti.dosyaYaz($0, "epub", Cikti.epub($0))] } } label: { Label(tx("Papyrio'da aç", "Open in Papyrio", "Abrir en Papyrio"), systemImage: "book.fill").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered).disabled(mesgul != nil)
+                    NavigationLink { Duzenle(kitap: id) } label: { Label(tx("Kitabı düzenle", "Edit the book", "Editar el libro"), systemImage: "text.badge.checkmark").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered).disabled(mesgul != nil)
                     HStack(spacing: 10) {
                         cikti(tx("EPUB al", "Get EPUB", "Obtener EPUB"), "book", k) { [try Cikti.dosyaYaz($0, "epub", Cikti.epub($0))] }
                         cikti(tx("PDF al", "Get PDF", "Obtener PDF"), "doc.richtext", k) { [try Cikti.dosyaYaz($0, "pdf", Cikti.pdf($0))] }

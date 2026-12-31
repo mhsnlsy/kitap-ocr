@@ -28,6 +28,20 @@ final class UctanUcaTest: XCTestCase {
         if let y = ProcessInfo.processInfo.environment["CIKTI"] { try e.write(to: URL(fileURLWithPath: y + "/ios.epub")); try p.write(to: URL(fileURLWithPath: y + "/ios.pdf")); try m.write(to: URL(fileURLWithPath: y + "/ios.txt")) }
     }
 
+    /// Kitabı düzenleme: saklanır, çıktılara yansır; sayfa sonradan eklenince korunur.
+    func testDuzenleme() throws {
+        Ayarlar.kur(); let k = Kitap(ad: "Düzenleme"); Depo.ortak.ekle(k); defer { Depo.ortak.sil(k.id) }
+        let s = try XCTUnwrap(Depo.ortak.sayfaEkle(k.id, Data(contentsOf: yol("sayfa01.jpg")))); _ = try oku(k.id, s)
+        let b = try XCTUnwrap(Depo.ortak.kitap(k.id)), o = try Cikti.duzenlemeAc(b), satir = IosCore.shared.rows(b: o.edit); XCTAssertGreaterThan(satir.count, 1); XCTAssertEqual(Set(satir.map { $0.key }).count, satir.count)
+        let p = try XCTUnwrap(satir.last { $0.kind == .text }); XCTAssertEqual(o.sources.count, 1); let d = o.edit.doubts(sources: o.sources, threshold: 0.99); print("SONUC düzenleme satır=\(satir.count) şüpheli=\(d.count)")
+        if let x = d.first { XCTAssertTrue(o.edit.fix(d: x, word: "ZZTOP").plain().contains("ZZTOP")); XCTAssertFalse(o.edit.confirm(d: x).doubts(sources: o.sources, threshold: 0.99).contains { $0.key == x.key }) }
+        Duzenlemeler.yaz(k.id, o.edit.setText(id: p.block, shownText: p.text + " Eklenen cümle.")); XCTAssertTrue(Duzenlemeler.var_(k.id)); XCTAssertTrue(String(decoding: Cikti.metin(b), as: UTF8.self).contains("Eklenen cümle."))
+        XCTAssertGreaterThan(try Cikti.epub(b).count, 1000); XCTAssertEqual(Cikti.pdf(b).prefix(4), Data("%PDF".utf8))
+        let t = try XCTUnwrap(Depo.ortak.sayfaEkle(k.id, Data(contentsOf: yol("sayfa02.jpg")))); let bekleyen = try Cikti.duzenlemeAc(XCTUnwrap(Depo.ortak.kitap(k.id))); XCTAssertTrue(bekleyen.edit.plain().contains("Eklenen cümle."))
+        _ = try oku(k.id, t); let y = try Cikti.duzenlemeAc(XCTUnwrap(Depo.ortak.kitap(k.id))); XCTAssertEqual(y.edit.pages.count, 2); XCTAssertEqual(y.redone, 0); XCTAssertTrue(y.edit.plain().contains("Eklenen cümle.")); XCTAssertGreaterThan(y.edit.plain().count, o.edit.plain().count + 300)
+        Duzenlemeler.sil(k.id); XCTAssertFalse(String(decoding: Cikti.metin(b), as: UTF8.self).contains("Eklenen cümle."))
+    }
+
     /// Dili "tr" başlayan kitapta İngilizce sayfalar kendiliğinden tanınır, İngilizce okunur ve EPUB İngilizce olur.
     func testIngilizceKendiliginden() throws {
         Ayarlar.kur(); var k = Kitap(ad: "The Harbour"); k.dil = "tr"; Depo.ortak.ekle(k); defer { Depo.ortak.sil(k.id) }

@@ -235,6 +235,7 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                         }, Modifier.weight(1f), enabled = total > 0) { Text(tx("Tümünü yeniden OCR", "Read all again", "Leer todo de nuevo")) }
                     }
                     if (done > 0 && b != null && !b.doc) Button({ openEpub(b) }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(if (hasPapyrio) tx("Papyrio'da aç", "Open in Papyrio", "Abrir en Papyrio") else tx("EPUB'u aç ya da paylaş", "Open or share EPUB", "Abrir o compartir EPUB")) }
+                    if (done > 0 && b?.doc != true) OutlinedButton({ nav.navigate("edit/$bookId") }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(tx("Kitabı düzenle", "Edit the book", "Editar el libro")) }
                     if (done > 0 && b?.doc != true) OutlinedButton({ both.launch(null) }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(tx("EPUB + PDF oluştur", "Create EPUB + PDF", "Crear EPUB + PDF")) }
                     Text(tx("Önizleme için bir sayfaya dokunun · uzun basınca sayfa işlemleri açılır. OCR arka planda sürer; uygulama kapansa da kaldığı yerden devam eder.", "Tap a page to preview it, or hold it for page actions. Reading continues in the background and picks up where it left off if the app closes.", "Toca una página para verla o mantenla pulsada para ver sus acciones. La lectura sigue en segundo plano y continúa donde se quedó si la app se cierra."),
                         style = MaterialTheme.typography.bodySmall)

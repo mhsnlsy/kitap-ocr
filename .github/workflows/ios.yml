@@ -59,6 +59,7 @@ jobs:
           xcrun simctl launch $D $B -ornek -ekran kitap $TR; sleep 55; cek 2-kitap; xcrun simctl terminate $D $B
           xcrun simctl launch $D $B $TR; sleep 5; cek 3-kitaplik; xcrun simctl terminate $D $B
           for e in sayfa ayar kunye; do xcrun simctl launch $D $B -ekran $e $TR; sleep 5; cek 4-$e; xcrun simctl terminate $D $B; done
+          for e in duzenle duzenle-oge duzenle-supheli duzenle-bolum duzenle-bul; do xcrun simctl launch $D $B -ekran $e $TR; sleep 9; cek 8-$e; xcrun simctl terminate $D $B; done
           xcrun simctl launch $D $B -ekran tara $TR; sleep 9; cek 5-tara-okuyor; sleep 25; cek 6-tara-sonuc; xcrun simctl terminate $D $B
           # İngilizce telefon
           xcrun simctl uninstall $D $B; xcrun simctl install $D "$APP"; mkdir -p oen; cp ios/Testler/ornek/en*.jpg oen/; export SIMCTL_CHILD_ORNEK_KLASOR=$PWD/oen SIMCTL_CHILD_ORNEK_FOTO=$PWD/oen/en1.jpg; EN="-AppleLanguages (en) -AppleLocale en_GB"

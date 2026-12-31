@@ -15,7 +15,7 @@ internal class Footnotes {
 
     companion object {
         private const val BASE = 0xE000
-        private const val MAX = 6300 // Unicode özel alanı: OCR metninde bulunmaz
+        internal const val MAX = 6300 // Unicode özel alanı: OCR metninde bulunmaz
         fun mark(id: Int) = (BASE + id).toChar()
         fun isMark(c: Char) = c in '\uE000'..'\uF8FF'
         fun plain(s: String) = if (s.none(::isMark)) s else s.filterNot(::isMark)
