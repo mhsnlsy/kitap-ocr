@@ -1,4 +1,5 @@
 import XCTest
+import PDFKit
 import KitapCore
 @testable import KitapOCR
 
@@ -40,6 +41,36 @@ final class UctanUcaTest: XCTestCase {
         let t = try XCTUnwrap(Depo.ortak.sayfaEkle(k.id, Data(contentsOf: yol("sayfa02.jpg")))); let bekleyen = try Cikti.duzenlemeAc(XCTUnwrap(Depo.ortak.kitap(k.id))); XCTAssertTrue(bekleyen.edit.plain().contains("Eklenen cümle."))
         _ = try oku(k.id, t); let y = try Cikti.duzenlemeAc(XCTUnwrap(Depo.ortak.kitap(k.id))); XCTAssertEqual(y.edit.pages.count, 2); XCTAssertEqual(y.redone, 0); XCTAssertTrue(y.edit.plain().contains("Eklenen cümle.")); XCTAssertGreaterThan(y.edit.plain().count, o.edit.plain().count + 300)
         Duzenlemeler.sil(k.id); XCTAssertFalse(String(decoding: Cikti.metin(b), as: UTF8.self).contains("Eklenen cümle."))
+    }
+
+    /// PDF: birleştirme, sıra, bölme, silme, imza. Metin kalır; çıkarılan sayfa dosyada kalmaz; imza konduğu yerde ve dik durur.
+    func testPdf() throws {
+        let k = FileManager.default.temporaryDirectory.appendingPathComponent("pdfdeneme", isDirectory: true); try? FileManager.default.removeItem(at: k); try FileManager.default.createDirectory(at: k, withIntermediateDirectories: true); PdfIs.temizle(); PdfIs.imzaSil()
+        func yap(_ ad: String, _ n: Int, _ don: Int) throws -> PdfKaynak {
+            let d = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 420, height: 595)).pdfData { c in for i in 1...n { c.beginPage(); ("\(ad)\(i)" as NSString).draw(at: CGPoint(x: 60, y: 60), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 40)]) } }
+            let b = PDFDocument(data: d)!; for i in 0..<n { b.page(at: i)!.rotation = don }
+            if ad == "Elma" { let a = PDFAnnotation(bounds: CGRect(x: 60, y: 480, width: 100, height: 40), forType: .link, withProperties: nil); a.destination = PDFDestination(page: b.page(at: n - 1)!, at: .zero); b.page(at: 0)!.addAnnotation(a) }
+            let u = k.appendingPathComponent(ad + ".pdf"); XCTAssertTrue(b.write(to: u)); return try PdfIs.ac(u)
+        }
+        func yazi(_ u: URL) -> [String] { let d = PDFDocument(url: u)!; return (0..<d.pageCount).map { d.page(at: $0)!.string!.trimmingCharacters(in: .whitespacesAndNewlines) } }
+        func sayfaSayisi(_ u: URL) throws -> Int { let s = String(decoding: try Data(contentsOf: u), as: UTF8.self); return try NSRegularExpression(pattern: "/Type\\s*/Page[^s]").numberOfMatches(in: s, range: NSRange(s.startIndex..., in: s)) }
+        func ids(_ v: Int32...) -> Set<KotlinInt> { Set(v.map { KotlinInt(int: $0) }) }
+        let s = [try yap("Elma", 4, 0), try yap("Armut", 2, 90)]; XCTAssertEqual(s[1].donus, [1, 1])
+        let p = PdfPlan(sheets: [], next: 1).add(file: 0, pages: 4).add(file: 1, pages: 2).move(ids: ids(5, 6), by: -1).move(ids: ids(5, 6), by: -1)
+        let m = try PdfIs.yaz(s, [p.sheets], "birlesik")[0]; XCTAssertEqual(yazi(m), ["Elma1", "Elma2", "Armut1", "Armut2", "Elma3", "Elma4"]); XCTAssertEqual(PDFDocument(url: m)!.page(at: 2)!.rotation, 90)
+        let q = try PdfIs.yaz(s, p.every(n: 4), "parca"); XCTAssertEqual(q.map { $0.lastPathComponent }, ["parca 1.pdf", "parca 2.pdf"]); XCTAssertEqual(yazi(q[1]), ["Elma3", "Elma4"])
+        let t = try PdfIs.yaz(s, [p.remove(ids: ids(2, 3, 4, 5, 6)).sheets], "tek")[0]; XCTAssertEqual(yazi(t), ["Elma1"]); let say = try sayfaSayisi(t); print("SONUC pdf sayfa nesnesi=\(say)"); XCTAssertLessThanOrEqual(say, 1)
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = false
+        let ad = try PdfIs.imzaYaz(UIGraphicsImageRenderer(size: CGSize(width: 200, height: 100), format: f).image { c in UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 100, height: 100)); UIColor.blue.setFill(); c.fill(CGRect(x: 100, y: 0, width: 100, height: 100)) })
+        func renk(_ r: UIImage, _ u: Double, _ v: Double) -> (Int, Int, Int) { var b = [UInt8](repeating: 0, count: 4); let g = r.cgImage!, c = CGContext(data: &b, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            let W = Double(g.width), H = Double(g.height); c.draw(g, in: CGRect(x: -u * W, y: -(1 - v) * H, width: W, height: H)); return (Int(b[0]), Int(b[1]), Int(b[2])) }
+        for (d, tur) in [(0, 0), (0, 1), (0, 2), (1, 0), (1, 2)] as [(Int, Int32)] {
+            let x = PdfSheet(id: 1, file: Int32(d), page: 0, turn: tur, marks: [PdfMark.companion.place(u: 0.5, v: 0.6, w: 0.4, h: 0.1, turn: Int32(s[d].donus[0]) + tur, image: ad)])
+            let u = try PdfIs.yaz(s, [[x]], "imza")[0], y = try PdfIs.ac(u); let dosya = PdfIs.onizle([y], PdfSheet(id: 1, file: 0, page: 0, turn: 0, marks: []), 1000)!, on = PdfIs.onizle(s, x, 1000)!
+            for (a, r) in [("pdf", dosya), ("önizleme", on)] { let sol = renk(r, 0.55, 0.65), sag = renk(r, 0.85, 0.65), dis = renk(r, 0.85, 0.85); XCTAssertTrue(sol.0 > 180 && sol.2 < 90, "\(a) \(d) \(tur) sol \(sol)"); XCTAssertTrue(sag.2 > 180 && sag.0 < 90, "\(a) \(d) \(tur) sağ \(sag)"); XCTAssertTrue(dis.0 > 240 && dis.2 > 240, "\(a) \(d) \(tur) dış \(dis)") }
+            XCTAssertEqual(yazi(u), [d == 0 ? "Elma1" : "Armut1"])
+        }
+        PdfIs.imzaSil()
     }
 
     /// Dili "tr" başlayan kitapta İngilizce sayfalar kendiliğinden tanınır, İngilizce okunur ve EPUB İngilizce olur.

@@ -42,6 +42,7 @@ struct KitapGorunumu: View {
     @State private var hata: String?
     @State private var bilgi: String?
     @State private var kirp: Sayfa?
+    @State private var pdfYol: URL?
     private let izgara = [GridItem(.adaptive(minimum: tablet ? 150 : 100), spacing: tablet ? 18 : 12)]
 
     var body: some View {
@@ -80,6 +81,8 @@ struct KitapGorunumu: View {
                 if !(k.belgeMi && k.tamam > 0) { Button { tara = true } label: { Label(tx("Sayfa tara", "Scan pages", "Escanear páginas"), systemImage: "camera.viewfinder").font(.headline).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent) }
                 if k.belgeMi && k.tamam > 0 {
                     Button { uret(k, ac: false) { [try Cikti.dosyaYaz($0, "pdf", Cikti.gorselPdf($0))] } } label: { Label(tx("PDF olarak paylaş", "Share as PDF", "Compartir como PDF"), systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent).disabled(mesgul != nil)
+                    Button { pdfAc(k) } label: { Label(tx("İmzala ya da başka PDF'le birleştir", "Sign or merge with another PDF", "Firmar o unir con otro PDF"), systemImage: "signature").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered).disabled(mesgul != nil)
+                        .background(NavigationLink(isActive: Binding(get: { pdfYol != nil }, set: { if !$0 { pdfYol = nil } })) { PdfGorunumu(ilk: pdfYol, ilkAd: Cikti.dosyaAdi(k)) } label: { EmptyView() }.hidden())
                     HStack(spacing: 10) {
                         Button { gorselKaydet(k, Cikti.sayfalar(k)) } label: { Label(tx("Görsel kaydet", "Save image", "Guardar imagen"), systemImage: "photo").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
                         Button { UIPasteboard.general.string = Cikti.sayfalar(k).map { $0.gecerliMetin }.joined(separator: "\n\n"); bilgi = tx("Metin kopyalandı", "Text copied", "Texto copiado") } label: { Label(tx("Metni kopyala", "Copy text", "Copiar texto"), systemImage: "doc.on.doc").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
@@ -109,6 +112,10 @@ struct KitapGorunumu: View {
         }
     }
 
+    private func pdfAc(_ k: Kitap) {
+        mesgul = tx("Hazırlanıyor", "Preparing", "Preparando")
+        DispatchQueue.global(qos: .userInitiated).async { let r = Result { try Cikti.dosyaYaz(k, "pdf", Cikti.gorselPdf(k)) }; DispatchQueue.main.async { mesgul = nil; switch r { case .success(let u): pdfYol = u; case .failure(let e): hata = e.localizedDescription } } }
+    }
     private func gorselKaydet(_ k: Kitap, _ s: [Sayfa]) { FotoKaydi.kaydet(s.compactMap { Cikti.jpeg(k, $0) }) { h in bilgi = h == nil ? tx("Fotoğraflara kaydedildi", "Saved to Photos", "Guardado en Fotos") : nil; hata = h } }
     private func cikti(_ ad: String, _ simge: String, _ k: Kitap, _ f: @escaping (Kitap) throws -> [URL]) -> some View {
         Button { uret(k, ac: false, f) } label: { VStack(spacing: 4) { Image(systemName: simge); Text(ad).font(.footnote.weight(.medium)) }.frame(maxWidth: .infinity, minHeight: 44) }.buttonStyle(.bordered).disabled(mesgul != nil)
