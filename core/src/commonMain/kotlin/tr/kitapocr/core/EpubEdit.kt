@@ -90,7 +90,7 @@ class EpubBook internal constructor(private val file: EpubFile, val state: EpubS
 
     // ------------------------------------------------------------------ paket
     private class Item(val id: String, val path: String, val type: String, val props: List<String>, val el: El)
-    private val opfText = text(file.opf)!!; private val opfTree = Markup.tree(opfText); private val opfAll = opfTree.all().toList()
+    private val opfText = text(file.opf)!!; private val opfTree = Markup.xml(opfText); private val opfAll = opfTree.all().toList()
     private fun El.a(n: String) = Markup.attr(opfText, this, n)
     private val items = opfAll.filter { it.local == "item" && it.parent?.local == "manifest" }.map { Item(it.a("id").orEmpty(), resolve(file.opf, it.a("href").orEmpty()).first, it.a("media-type").orEmpty(), it.a("properties").orEmpty().split(' '), it) }
     private val refs = opfAll.filter { it.local == "itemref" }
@@ -111,7 +111,7 @@ class EpubBook internal constructor(private val file: EpubFile, val state: EpubS
 
     // ------------------------------------------------------------------ içindekiler
     private fun tocOf(path: String?, ncx: Boolean): List<TocNode> {
-        val t = path?.let { text(it) } ?: return emptyList(); val root = Markup.tree(t)
+        val t = path?.let { text(it) } ?: return emptyList(); val root = if (ncx) Markup.xml(t) else Markup.tree(t)
         fun node(e: El, d: Int): TocNode? {
             val label: El; val href: String
             if (ncx) { label = e.kids.firstOrNull { it.local == "navlabel" }?.kids?.firstOrNull { it.local == "text" } ?: return null; href = e.kids.firstOrNull { it.local == "content" }?.let { Markup.attr(t, it, "src") }.orEmpty() }
@@ -241,27 +241,34 @@ class EpubBook internal constructor(private val file: EpubFile, val state: EpubS
     /** Bölümü dosyalarıyla çıkarır; içindekiler, sayfa listesi ve ona giden bağlantılar da temizlenir. */
     fun deleteChapter(chapter: Int): EpubBook {
         if (!canDelete(chapter)) return this; val gone = chapters[chapter].docs.toSet(); val smil = items.filter { it.path in gone }.mapNotNull { it.el.a("media-overlay") }.toSet()
-        val out = items.filter { it.path in gone || it.id in smil }; val ids = out.map { it.id }.toSet()
-        val cut = (out.map { it.el } + refs.filter { it.a("idref") in ids } + opfAll.filter { it.local == "reference" && resolve(file.opf, it.a("href").orEmpty()).first in gone } + opfAll.filter { it.local == "meta" && it.a("refines")?.removePrefix("#") in ids }).sortedByDescending { it.start }
+        val out = items.filter { it.path in gone || it.id in smil }; val goneRefs = refs.filter { r -> r.a("idref") in out.map { it.id } }; val ids = (out.map { it.id } + goneRefs.mapNotNull { it.a("id") }).toSet()
+        // dizin gibi derlemeler: içindeki bağlantıların hepsi gidiyorsa derleme de gider
+        fun dead(e: El) = e.local == "link" && resolve(file.opf, e.a("href").orEmpty()).first in gone
+        val cols = opfAll.filter { it.local == "collection" }.filter { c -> c.all().filter { it.local == "link" }.toList().let { l -> l.any(::dead) && l.all(::dead) } }; val inCols = cols.flatMap { it.all().toList() }.toSet()
+        val cut = (out.map { it.el } + goneRefs + cols.filter { it !in inCols } + opfAll.filter { dead(it) && it.parent?.local == "collection" && it !in inCols } + opfAll.filter { it.local == "reference" && resolve(file.opf, it.a("href").orEmpty()).first in gone } + opfAll.filter { (it.local == "meta" || it.local == "link") && it.a("refines")?.removePrefix("#") in ids }).sortedByDescending { it.start }
         var o = opfText; for (e in cut) o = o.removeRange(e.start, e.end)
         o = Regex("<guide>\\s*</guide>").replace(o, "")
-        val r = tocRemove(flat.indices.filter { flat[it].path in gone }.toSet()).let { b -> b.with(b.state.copy(changes = b.state.changes - gone + (file.opf to o), removed = state.removed + out.map { it.path })) }
+        val r = tocRemove { n -> n.path in gone }.let { b -> b.with(b.state.copy(changes = b.state.changes - gone + (file.opf to o), removed = state.removed + out.map { it.path })) }
         // öteki sayfalardan ve sayfa listesinden bu bölüme giden bağlantılar
         val ch = ArrayList<Pair<String, String?>>()
         for (p in (r.items.filter { it.type == "application/xhtml+xml" }.map { it.path } + listOfNotNull(ncxPath)).distinct()) { var t = r.text(p) ?: continue; if (gone.none { it.substringAfterLast('/').let { n -> n in t || relative(p, it) in t } }) continue
-            val els = Markup.tree(t).all().toList()
+            val els = (if (p == ncxPath) Markup.xml(t) else Markup.tree(t)).all().toList()
             fun dead(e: El, n: String) = Markup.attr(t, e, n)?.let { resolve(p, it).first in gone } == true
             val ed = if (p == ncxPath) els.filter { it.local == "pagetarget" && it.kids.any { k -> k.local == "content" && dead(k, "src") } }.map { Triple(it.start, it.end, "") }
                 else els.filter { it.local == "a" && dead(it, "href") }.map { a -> val li = a.parent?.takeIf { it.local == "li" && p == navPath }; if (li != null) Triple(li.start, li.end, "") else Triple(a.start, a.innerStart, Markup.withoutAttr(t.substring(a.start, a.innerStart), "href")) }
-            if (ed.isEmpty()) continue; for ((a, b, x) in ed.sortedByDescending { it.first }) t = t.replaceRange(a, b, x); ch += p to (if (p == ncxPath) order(t) else t) }
+            if (ed.isEmpty()) continue; for ((a, b, x) in ed.sortedByDescending { it.first }) t = t.replaceRange(a, b, x); if (p == navPath) t = prune(t); ch += p to (if (p == ncxPath) order(t) else t) }
         return if (ch.isEmpty()) r else r.with(*ch.toTypedArray())
     }
 
     private fun tocRename(k: Int, title: String): EpubBook { val n = flat.getOrNull(k) ?: return this; val same = flat.take(k).count { it.path == n.path && it.frag == n.frag }
         return tocEdit { t, l, _ -> l.flatMap { it.flat() }.filter { it.path == n.path && it.frag == n.frag }.let { it.getOrNull(same) ?: it.firstOrNull() }?.let { if (it.title == title) t else t.replaceRange(it.labelFrom, it.labelTo, Markup.esc(title)) } ?: t } }
-    private fun tocRemove(ks: Set<Int>): EpubBook { if (ks.isEmpty()) return this; val gone = ks.map { flat[it].path to flat[it].frag }.toSet()
+    /** Boş kalan listeleri, başlıkları ve nav öğelerini kaldırır. */
+    private fun prune(x: String): String { var t = x; while (true) { val n = Regex("<li[^>]*>\\s*(<span[^>]*>[^<]*</span>)?\\s*</li>").replace(Regex("<ol[^>]*>\\s*</ol>").replace(t, ""), ""); if (n == t) break; t = n }
+        for (e in Markup.tree(t).all().filter { it.local == "nav" }.toList().reversed()) if (e.all().none { it.local == "ol" }) t = t.removeRange(e.start, e.end); return t }
+    private fun tocRemove(ks: Set<Int>): EpubBook { if (ks.isEmpty()) return this; val gone = ks.map { flat[it].path to flat[it].frag }.toSet(); return tocRemove { (it.path to it.frag) in gone } }
+    private fun tocRemove(gone: (TocNode) -> Boolean): EpubBook {
         return tocEdit { t, l, ncx ->
-            fun out(n: TocNode): String { val dead = (n.path to n.frag) in gone; if (n.kids.isEmpty()) return if (dead) "" else t.substring(n.start, n.end); val kids = n.kids.joinToString("\n") { out(it) }
+            fun out(n: TocNode): String { val dead = gone(n); if (n.kids.isEmpty()) return if (dead) "" else t.substring(n.start, n.end); val kids = n.kids.joinToString("\n") { out(it) }
                 if (dead) return kids; val a = n.kids.first().start; val b = n.kids.last().end; val r = t.substring(n.start, a) + kids + t.substring(b, n.end); return if (kids.isBlank() && !ncx) Regex("<ol[^>]*>\\s*</ol>").replace(r, "") else r }
             if (l.isEmpty()) t else l.joinToString("\n") { out(it) }.let { x -> if (x.isBlank()) t else t.replaceRange(l.first().start, l.last().end, x) } } }
     private fun tocSort(): EpubBook { val at = spine.withIndex().associate { it.value to it.index }; fun key(n: TocNode) = n.flat().mapNotNull { at[it.path] }.minOrNull() ?: Int.MAX_VALUE
@@ -273,7 +280,7 @@ class EpubBook internal constructor(private val file: EpubFile, val state: EpubS
         return tocEdit { t, l, ncx -> val p = (if (ncx) ncxPath else navPath)!!; val href = Markup.esc(relative(p, path) + "#" + id, true); val ns = if (ncx && l.isNotEmpty()) Regex("^<([A-Za-z0-9_.-]+:)").find(t.substring(l[0].start, minOf(t.length, l[0].start + 40)))?.groupValues?.get(1).orEmpty() else ""
             val x = if (ncx) "<${ns}navPoint id=\"pb-$me-$block\" playOrder=\"1\"><${ns}navLabel><${ns}text>${Markup.esc(title)}</${ns}text></${ns}navLabel><${ns}content src=\"$href\"/></${ns}navPoint>" else "<li><a href=\"$href\">${Markup.esc(title)}</a></li>"
             val prev = l.flatMap { it.flat() }.lastOrNull(::before); val top = l.firstOrNull()
-            when { prev != null -> { val pos = if (prev.kids.isEmpty()) prev.end else l.last { it.start <= prev.start }.end; t.replaceRange(pos, pos, "\n$x") }; top != null -> t.replaceRange(top.start, top.start, "$x\n"); else -> tops(t, Markup.tree(t), ncx)?.let { t.replaceRange(it.innerStart, it.innerStart, "\n$x\n") } ?: t } }
+            when { prev != null -> { val pos = if (prev.kids.isEmpty()) prev.end else l.last { it.start <= prev.start }.end; t.replaceRange(pos, pos, "\n$x") }; top != null -> t.replaceRange(top.start, top.start, "$x\n"); else -> tops(t, if (ncx) Markup.xml(t) else Markup.tree(t), ncx)?.let { t.replaceRange(it.innerStart, it.innerStart, "\n$x\n") } ?: t } }
     }
 
     // ------------------------------------------------------------------ künye ve kapak

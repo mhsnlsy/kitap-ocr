@@ -76,7 +76,7 @@ class EpubEditTest {
         val f = book.deleteChapter(0); assertEquals(listOf("İkinci Bölüm", "Üçüncü Bölüm"), f.toc()); assertFalse(f.deleteChapter(0).canDelete(0))
     }
     @Test fun kunye() {
-        val o = book.setInfo(EpubInfo("Yeni <Ad>", "Deniz K.", "Yayın", "", "tr")).setCover("k1").out(); val p = o["O/p.opf"]!!; assertTrue("<dc:title id=\"t\">Yeni &lt;Ad&gt;</dc:title>" in p); assertTrue("<dc:creator>Deniz K.</dc:creator>" in p); assertFalse("Can" in p || "#c1" in p); assertTrue("<dc:publisher>Yayın</dc:publisher>" in p); assertFalse("2020-01-01" in p); assertEquals("yeni", o["O/t/r.png"]); assertEquals("png", book.coverFormat)
+        val o = book.setInfo(EpubInfo("Yeni <Ad>", "Deniz K.", "Yayın", "", "tr")).setCover("k1").out(); val p = o["O/p.opf"]!!; assertTrue("<dc:title id=\"t\">Yeni &lt;Ad&gt;</dc:title>" in p); assertTrue("<dc:creator>Deniz K.</dc:creator>" in p); assertFalse("Can" in p || "#c1" in p || "aut" in p); assertTrue("<dc:publisher>Yayın</dc:publisher>" in p); assertFalse("2020-01-01" in p); assertEquals("yeni", o["O/t/r.png"]); assertEquals("png", book.coverFormat)
         val s = book.setInfo(book.info.copy(title = "Q")).state; assertEquals("Q", EpubFile(Mem(zip(files))).book(EpubState.decode(s.encode())!!).info.title)
     }
     @Test fun korumali() {

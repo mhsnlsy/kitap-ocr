@@ -12,7 +12,7 @@ internal class Tok(val kind: Int, val start: Int, val end: Int, val name: String
 internal object Markup {
     private val VOID = setOf("br", "img", "hr", "meta", "link", "input", "col", "area", "base", "wbr", "source", "track")
 
-    fun tokens(s: String, from: Int = 0, to: Int = s.length): List<Tok> {
+    fun tokens(s: String, from: Int = 0, to: Int = s.length, xml: Boolean = false): List<Tok> {
         val out = ArrayList<Tok>(); var i = from
         fun find(x: String, at: Int): Int { val k = s.indexOf(x, at); return if (k < 0 || k + x.length > to) to else k + x.length }
         while (i < to) {
@@ -27,11 +27,13 @@ internal object Markup {
             var e = n; var q = '\u0000'
             while (e < to) { val c = s[e]; if (q != '\u0000') { if (c == q) q = '\u0000' } else if (c == '"' || c == '\'') q = c else if (c == '>') break; e++ }
             e = minOf(e + 1, to); val name = s.substring(ns, n)
-            out += Tok(if (close) Tok.CLOSE else Tok.OPEN, i, e, name, !close && (s[e - 2] == '/' || name.lowercase() in VOID)); i = e
+            out += Tok(if (close) Tok.CLOSE else Tok.OPEN, i, e, name, !close && (s[e - 2] == '/' || !xml && name.lowercase() in VOID)); i = e
         }
         return out
     }
 
+    /** Paket ve NCX dosyaları: HTML'nin içeriksiz öğe kuralları geçmez (meta içerik taşır). */
+    fun xml(s: String): El = tree(s, tokens(s, xml = true))
     fun tree(s: String, toks: List<Tok> = tokens(s)): El {
         val root = El("", 0, 0, null); root.innerEnd = s.length; root.end = s.length; var cur = root
         for (t in toks) when (t.kind) {
