@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -90,6 +91,8 @@ fun LibraryScreen(c: AppContainer, nav: NavController) {
                 }
                 FilledTonalButton({ scope.launch { nav.navigate("scan/" + c.repo.createBook(tx("Belge", "Document", "Documento") + " " + formatDate(System.currentTimeMillis()), "", "", "", phoneBookLanguage, doc = true)) } }, Modifier.fillMaxWidth().padding(top = 10.dp).height(56.dp)) {
                     Icon(Icons.Default.DocumentScanner, null); Spacer(Modifier.width(8.dp)); Text(tx("Tek sayfa tara", "Scan a single page", "Escanear una sola página")) }
+                androidx.compose.material3.OutlinedButton({ nav.navigate("pdf") }, Modifier.fillMaxWidth().padding(top = 10.dp).height(56.dp)) {
+                    Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(8.dp)); Text(tx("PDF birleştir, böl, imzala", "Merge, split, sign PDFs", "Unir, dividir y firmar PDF")) }
             }
             busy?.let { item { Text(it, color = MaterialTheme.colorScheme.primary) ; LinearProgressIndicator(Modifier.fillMaxWidth()) } }
             if (books.isEmpty()) item {

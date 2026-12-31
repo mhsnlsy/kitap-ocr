@@ -7,6 +7,8 @@
 | tessdata_best / tessdata_fast `tur`, `eng`, `spa` | — | Apache-2.0 | https://github.com/tesseract-ocr/tessdata_best |
 | PaddleOCR PP-OCRv6 (ONNX, RapidOCR paketi) | rapidocr 3.10.1 | Apache-2.0 | https://github.com/PaddlePaddle/PaddleOCR , https://github.com/RapidAI/RapidOCR |
 | ZXing core (ISBN barkod okuma) | 3.5.3 | Apache-2.0 | https://github.com/zxing/zxing |
+| PdfBox-Android (Apache PDFBox; PDF birleştirme, bölme, imza) | 2.0.27.0 | Apache-2.0 | https://github.com/TomRoush/PdfBox-Android |
+| Bouncy Castle (PdfBox-Android ile gelir) | 1.72 | MIT | https://www.bouncycastle.org |
 | ONNX Runtime (Android) | 1.20.0 | MIT | https://github.com/microsoft/onnxruntime |
 | AndroidX Compose, Room, WorkManager, Navigation, ExifInterface | bkz. `app/build.gradle.kts` | Apache-2.0 | https://developer.android.com/jetpack |
 | Kotlin, kotlinx.coroutines, kotlinx.serialization | 2.0.21 | Apache-2.0 | https://kotlinlang.org |

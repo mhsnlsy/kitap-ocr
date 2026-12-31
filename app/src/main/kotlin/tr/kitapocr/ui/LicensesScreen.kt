@@ -26,6 +26,8 @@ private val LICENSES = listOf(
     "tessdata_best / tessdata_fast (tur, eng)" to "Apache License 2.0 — https://github.com/tesseract-ocr/tessdata_best",
     tx("PaddleOCR PP-OCRv6 modelleri (RapidOCR ONNX dönüşümü)", "PaddleOCR PP-OCRv6 models (RapidOCR ONNX conversion)", "Modelos PaddleOCR PP-OCRv6 (conversión ONNX de RapidOCR)") to "Apache License 2.0 — https://github.com/PaddlePaddle/PaddleOCR , https://github.com/RapidAI/RapidOCR",
     tx("ZXing core 3.5.3 (barkod/ISBN okuma)", "ZXing core 3.5.3 (barcode/ISBN reading)", "ZXing core 3.5.3 (lectura de códigos de barras/ISBN)") to "Apache License 2.0 — https://github.com/zxing/zxing",
+    "PdfBox-Android 2.0.27 (Apache PDFBox)" to "Apache License 2.0 — https://github.com/TomRoush/PdfBox-Android",
+    "Bouncy Castle" to "MIT — https://www.bouncycastle.org",
     "ONNX Runtime" to "MIT License — https://github.com/microsoft/onnxruntime",
     "AndroidX (Compose, Room, WorkManager, Navigation, ExifInterface, Core)" to "Apache License 2.0 — https://developer.android.com/jetpack",
     "Material 3" to "Apache License 2.0",

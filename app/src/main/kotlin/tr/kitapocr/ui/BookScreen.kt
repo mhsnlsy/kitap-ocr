@@ -210,6 +210,10 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                             exportProgress = 0f; val r = runCatching { shareFile(ctx, withContext(Dispatchers.IO) { c.exporter.shareable(b, ExportKind.PDF_SEARCHABLE, fileBase(b.title)) }, "application/pdf", b.title) }; exportProgress = -1f
                             r.exceptionOrNull()?.let { Toast.makeText(ctx, tx("Dışa aktarma hatası: ${it.message}", "Export error: ${it.message}", "Error al exportar: ${it.message}"), Toast.LENGTH_LONG).show() }
                         } }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(tx("PDF olarak paylaş", "Share as PDF", "Compartir como PDF")) }
+                        OutlinedButton({ scope.launch {
+                            exportProgress = 0f; val r = runCatching { withContext(Dispatchers.IO) { c.exporter.shareable(b, ExportKind.PDF_SEARCHABLE, fileBase(b.title)) } }; exportProgress = -1f
+                            r.onSuccess { nav.navigate("pdf?path=${android.net.Uri.encode(it.path)}&name=${android.net.Uri.encode(fileBase(b.title))}") }.onFailure { Toast.makeText(ctx, tx("Dışa aktarma hatası: ${it.message}", "Export error: ${it.message}", "Error al exportar: ${it.message}"), Toast.LENGTH_LONG).show() }
+                        } }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(tx("İmzala ya da başka PDF'le birleştir", "Sign or merge with another PDF", "Firmar o unir con otro PDF")) }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton({ scope.launch { saveImages(ctx, c, c.repo.pageList(bookId), b.title) } }, Modifier.weight(1f)) { Text(tx("Görsel olarak kaydet", "Save as image", "Guardar como imagen")) }
                             FilledTonalButton({ scope.launch {

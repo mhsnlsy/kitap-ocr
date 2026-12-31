@@ -29,6 +29,7 @@ class AppContainer(private val ctx: Context) {
     val store = ModelStore(ctx)
     val runner = OcrRunner(ctx, repo, prefs, Engines(ctx, store, prefs))
     val exporter = Exporter(ctx, repo)
+    val pdf by lazy { tr.kitapocr.export.PdfTools(ctx) }
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val sp = ctx.getSharedPreferences("kitapocr_state", Context.MODE_PRIVATE)
 

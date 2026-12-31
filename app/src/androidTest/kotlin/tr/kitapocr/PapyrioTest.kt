@@ -116,6 +116,43 @@ class PapyrioTest {
         assertEquals(before, c.repo.pageList(b.id).map { it.effectiveText }); c.repo.writeEdit(b.id, null); c.prefs.lowConf = .6f
     }
 
+    /** PDF: birleştirme, sıra, bölme, silme, döndürme, imza. Metin kalır; çıkarılan sayfanın içeriği dosyada kalmaz. */
+    @Test fun t7_pdfTools() = runBlocking<Unit> {
+        val t = app.container.pdf; t.fresh(); t.deleteSignature(); com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(app)
+        fun make(tag: String, n: Int, rot: Int, link: Boolean): File { val d = com.tom_roush.pdfbox.pdmodel.PDDocument()
+            val ps = List(n) { i -> com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(0f, 0f, 420f, 595f)).also { p -> d.addPage(p); p.rotation = rot
+                com.tom_roush.pdfbox.pdmodel.PDPageContentStream(d, p).use { c -> c.beginText(); c.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD, 40f); c.newLineAtOffset(60f, 480f); c.showText("$tag${i + 1}"); c.endText() } } }
+            if (link) { ps[0].annotations = listOf(com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink().apply { rectangle = com.tom_roush.pdfbox.pdmodel.common.PDRectangle(60f, 480f, 100f, 40f); destination = com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitDestination().apply { page = ps[n - 1] }; page = ps[0] })
+                val o = com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline(); d.documentCatalog.documentOutline = o; o.addLast(com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem().apply { title = "son"; setDestination(ps[n - 1]) }) }
+            return File(app.getExternalFilesDir(null), "$tag.pdf").also { d.save(it); d.close() } }
+        fun texts(f: File) = com.tom_roush.pdfbox.pdmodel.PDDocument.load(f).use { d -> List(d.numberOfPages) { i -> com.tom_roush.pdfbox.text.PDFTextStripper().apply { startPage = i + 1; endPage = i + 1 }.getText(d).trim() } }
+        fun pageObjects(f: File) = com.tom_roush.pdfbox.pdmodel.PDDocument.load(f).use { d -> d.document.objects.count { ((it.`object` as? com.tom_roush.pdfbox.cos.COSDictionary)?.getNameAsString("Type")) == "Page" } }
+        val a = make("Elma", 4, 0, true); val b = make("Armut", 2, 90, false); val s = listOf(t.open(a, "Elma"), t.open(b, "Armut")); assertEquals(listOf(1, 1), s[1].turns); assertTrue(s[1].aspects[0] > 1.3f)
+        // birleştir: Armut araya girer; yer imi kalır
+        var p = tr.kitapocr.core.PdfPlan().add(0, 4).add(1, 2); p = p.move(setOf(5, 6), -1).move(setOf(5, 6), -1)
+        val m = t.write(s, listOf(p.sheets), "birlesik").single(); assertEquals(listOf("Elma1", "Elma2", "Armut1", "Armut2", "Elma3", "Elma4"), texts(m)); com.tom_roush.pdfbox.pdmodel.PDDocument.load(m).use { d -> assertNotNull(d.documentCatalog.documentOutline); assertEquals(90, d.getPage(2).rotation) }
+        // böl ve sil: çıkan sayfalar dosyada gerçekten yok (bağlantı ve yer imi üzerinden de)
+        val q = t.write(s, p.every(4), "parca"); assertEquals(listOf("parca 1.pdf", "parca 2.pdf"), q.map { it.name }); assertEquals(listOf("Elma3", "Elma4"), texts(q[1])); assertEquals(4, pageObjects(q[0])); assertEquals(2, pageObjects(q[1]))
+        val x = t.write(s, listOf(p.remove(setOf(2, 3, 4, 5, 6)).sheets), "tek").single(); assertEquals(listOf("Elma1"), texts(x)); assertEquals(1, pageObjects(x))
+        // imza: dört yönde de konduğu yerde ve dik; metin yerinde kalır
+        val sig = android.graphics.Bitmap.createBitmap(200, 100, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLUE); for (i in 0 until 100) for (j in 0 until 100) setPixel(i, j, android.graphics.Color.RED) }; val name = t.saveSignature(sig).name
+        for ((file, turn) in listOf(0 to 0, 0 to 1, 0 to 2, 1 to 0, 1 to 2)) {
+            val base = tr.kitapocr.core.PdfSheet(1, file, 0, turn); val mk = tr.kitapocr.core.PdfMark.place(.5, .6, .4, .1, s[file].turns[0] + turn, name); val sheet = base.copy(marks = listOf(mk))
+            val f = t.write(s, listOf(listOf(sheet)), "imza").single(); val r = t.open(f, "i"); val img = r.render(0, 1000); val pre = t.preview(s, sheet, 1000)
+            for ((w, bm) in listOf("pdf" to img, "önizleme" to pre)) { fun at(u: Double, v: Double) = bm.getPixel((u * bm.width).toInt(), (v * bm.height).toInt()); assertTrue(at(.55, .65).let { android.graphics.Color.red(it) > 200 && android.graphics.Color.blue(it) < 80 }, "$w $file $turn sol"); assertTrue(at(.85, .65).let { android.graphics.Color.blue(it) > 200 && android.graphics.Color.red(it) < 80 }, "$w $file $turn sağ"); assertEquals(android.graphics.Color.WHITE, at(.85, .85), "$w $file $turn dış") }
+            assertEquals(listOf(if (file == 0) "Elma1" else "Armut1"), texts(f)); r.close()
+        }
+        s.forEach { it.close() }; t.deleteSignature()
+        // ekran: taranan belgeden PDF araçları, sonra imza
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); assertNotNull(dev.wait(Until.findObject(By.text("Merge, split, sign PDFs")), 60_000), "düğme yok"); shot("21-ana"); dev.findObject(By.text("Merge, split, sign PDFs")).click(); assertNotNull(dev.wait(Until.findObject(By.text("Choose PDFs")), 10_000)); Thread.sleep(800); shot("22-pdf-bos"); dev.pressBack(); Thread.sleep(800)
+        dev.wait(Until.findObject(By.text("Tek sayfa")), 10_000).click(); assertNotNull(dev.wait(Until.findObject(By.text("Sign or merge with another PDF")), 20_000), "belgede düğme yok").click()
+        assertNotNull(dev.wait(Until.findObject(By.desc("Page 1")), 60_000), "sayfa gelmedi").click(); assertNotNull(dev.wait(Until.findObject(By.text("Sign")), 5000)); Thread.sleep(600); shot("23-pdf-secili"); dev.findObject(By.text("Rotate")).click(); Thread.sleep(1200); dev.findObject(By.desc("Undo")).click(); Thread.sleep(800); dev.findObject(By.desc("Page 1")).click(); Thread.sleep(500); dev.findObject(By.text("Sign")).click()
+        assertNotNull(dev.wait(Until.findObject(By.text("Draw your signature")), 10_000)); val w = dev.displayWidth; val y = dev.displayHeight / 4
+        dev.swipe(arrayOf(android.graphics.Point(w / 5, y), android.graphics.Point(w * 2 / 5, y - 120), android.graphics.Point(w * 2 / 5 + 40, y + 90), android.graphics.Point(w * 3 / 5, y - 60), android.graphics.Point(w * 4 / 5, y + 20)), 12); Thread.sleep(600); shot("24-imza-ciz"); dev.findObject(By.text("Use")).click()
+        assertNotNull(dev.wait(Until.findObject(By.desc("Signature")), 15_000), "imza sayfada yok"); Thread.sleep(800); val i0 = dev.findObject(By.desc("Signature")).visibleBounds; dev.swipe(i0.centerX(), i0.centerY(), i0.centerX() - 150, i0.centerY() - 200, 30); Thread.sleep(500); val i1 = dev.findObject(By.desc("Signature")).visibleBounds; assertTrue(i1.centerY() < i0.centerY() - 100, "$i0 $i1"); shot("25-imza-yer")
+        dev.findObject(By.text("Place")).click(); Thread.sleep(2500); shot("26-imzali"); dev.findObject(By.text("Get the PDF")).click(); Thread.sleep(800); shot("27-al"); dev.findObject(By.text("Share")).click(); Thread.sleep(5000); shot("28-paylas"); assertTrue(File(app.cacheDir, "exports").walk().any { it.name == "Tek sayfa.pdf" && it.parentFile!!.name.startsWith("pdf_") && it.length() > 50_000 }); dev.pressBack(); t.deleteSignature()
+    }
+
     @Test fun t2_opensInPapyrio() {
         openBook(); shot("2-kitap")
         assertNotNull(dev.wait(Until.findObject(By.text("Open in Papyrio")), 10_000), "Papyrio'da aç düğmesi yok").click()
