@@ -5,6 +5,7 @@ import kotlinx.cinterop.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import platform.Foundation.NSData
+import platform.Foundation.dataWithContentsOfFile
 import platform.posix.memcpy
 
 /** Swift/ObjC++ tarafındaki ONNX Runtime. Bellek adresleri tam sayı olarak geçer; dönen tampon bir sonraki çağrıya dek geçerlidir. */
@@ -170,7 +171,7 @@ object IosCore {
         try { book.write(object : OutStream() {
             override fun write(b: Int) = write(byteArrayOf(b.toByte()))
             override fun write(b: ByteArray, off: Int, len: Int) { if (len > 0) check(b.usePinned { platform.posix.fwrite(it.addressOf(off), 1u, len.convert(), f) }.toInt() == len) { "yer yok" } }
-        }) { n -> platform.Foundation.NSData.dataWithContentsOfFile("$images/$n")?.toBytes() ?: error("resim yok") } } finally { check(platform.posix.fclose(f) == 0) { "yer yok" } }
+        }) { n -> NSData.dataWithContentsOfFile("$images/$n")?.toBytes() ?: error("resim yok") } } finally { check(platform.posix.fclose(f) == 0) { "yer yok" } }
     }
     fun epubCover(b: EpubBook): NSData? = runCatching { b.coverBytes() }.getOrNull()?.toData()
 

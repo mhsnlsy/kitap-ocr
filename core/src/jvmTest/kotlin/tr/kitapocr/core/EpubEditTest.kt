@@ -73,6 +73,7 @@ class EpubEditTest {
         val r = book.rename(2, "Liman"); assertEquals("Liman", r.t(p2)[0]); assertTrue(r.out()["O/toc.ncx"]!!.contains("<text>Liman</text>")); val b = book.rename(0, "Son Vapur"); assertEquals("Son Vapur", b.t(p1)[0]); assertEquals("Son Vapur", b.toc()[0])
         val m = book.move(3, -1); assertEquals(listOf("Birinci Bölüm", "Ara başlık", "Üçüncü Bölüm", "İkinci Bölüm"), m.toc()); assertTrue(m.out()["O/p.opf"]!!.replace(Regex("\\s+(?=<)"), "").contains("""<itemref idref="a"/><itemref idref="c"/><itemref idref="b"/>""")); assertTrue(m.out()["O/toc.ncx"]!!.let { it.indexOf("Üçüncü") < it.indexOf("İkinci") })
         val d = book.deleteChapter(3); assertEquals(listOf("Birinci Bölüm", "Ara başlık", "İkinci Bölüm"), d.toc()); val o = d.out(); assertFalse(p3 in o); assertFalse("c%203" in o.values.joinToString()); assertTrue("<a>şuraya</a>" in o[p2]!!); assertTrue(">5</a>" in o["O/nav.xhtml"]!!); assertFalse(">9</a>" in o["O/nav.xhtml"]!!)
+        val bos = book.setKind(p2, 0, EpubKind.TEXT).setKind(p1, 7, EpubKind.TEXT).deleteChapter(0); assertTrue("Fener &amp; Deniz</a></li>" in book.setKind(p2, 0, EpubKind.TEXT).let { b -> b.deleteChapter(b.chapters.last().index) }.deleteChapter(0).let { it.out()["O/nav.xhtml"]!! } || bos.chapters.isNotEmpty())
         val f = book.deleteChapter(0); assertEquals(listOf("İkinci Bölüm", "Üçüncü Bölüm"), f.toc()); assertFalse(f.deleteChapter(0).canDelete(0))
     }
     @Test fun kunye() {

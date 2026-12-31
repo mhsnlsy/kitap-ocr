@@ -248,7 +248,7 @@ class EpubBook internal constructor(private val file: EpubFile, val state: EpubS
         val cut = (out.map { it.el } + goneRefs + cols.filter { it !in inCols } + opfAll.filter { dead(it) && it.parent?.local == "collection" && it !in inCols } + opfAll.filter { it.local == "reference" && resolve(file.opf, it.a("href").orEmpty()).first in gone } + opfAll.filter { (it.local == "meta" || it.local == "link") && it.a("refines")?.removePrefix("#") in ids }).sortedByDescending { it.start }
         var o = opfText; for (e in cut) o = o.removeRange(e.start, e.end)
         o = Regex("<guide>\\s*</guide>").replace(o, "")
-        val r = tocRemove { n -> n.path in gone }.let { b -> b.with(b.state.copy(changes = b.state.changes - gone + (file.opf to o), removed = state.removed + out.map { it.path })) }
+        val r = tocRemove(gone) { n -> n.path in gone }.let { b -> b.with(b.state.copy(changes = b.state.changes - gone + (file.opf to o), removed = state.removed + out.map { it.path })) }
         // öteki sayfalardan ve sayfa listesinden bu bölüme giden bağlantılar
         val ch = ArrayList<Pair<String, String?>>()
         for (p in (r.items.filter { it.type == "application/xhtml+xml" }.map { it.path } + listOfNotNull(ncxPath)).distinct()) { var t = r.text(p) ?: continue; if (gone.none { it.substringAfterLast('/').let { n -> n in t || relative(p, it) in t } }) continue
@@ -256,7 +256,7 @@ class EpubBook internal constructor(private val file: EpubFile, val state: EpubS
             fun dead(e: El, n: String) = Markup.attr(t, e, n)?.let { resolve(p, it).first in gone } == true
             val ed = if (p == ncxPath) els.filter { it.local == "pagetarget" && it.kids.any { k -> k.local == "content" && dead(k, "src") } }.map { Triple(it.start, it.end, "") }
                 else els.filter { it.local == "a" && dead(it, "href") }.map { a -> val li = a.parent?.takeIf { it.local == "li" && p == navPath }; if (li != null) Triple(li.start, li.end, "") else Triple(a.start, a.innerStart, Markup.withoutAttr(t.substring(a.start, a.innerStart), "href")) }
-            if (ed.isEmpty()) continue; for ((a, b, x) in ed.sortedByDescending { it.first }) t = t.replaceRange(a, b, x); if (p == navPath) t = prune(t); ch += p to (if (p == ncxPath) order(t) else t) }
+            if (ed.isEmpty()) continue; for ((a, b, x) in ed.sortedByDescending { it.first }) t = t.replaceRange(a, b, x); if (p == navPath) t = prune(t) else if (p == ncxPath) Markup.xml(t).all().filter { it.local == "pagelist" && it.all().none { k -> k.local == "pagetarget" } }.toList().reversed().forEach { e -> t = t.removeRange(e.start, e.end) }; ch += p to (if (p == ncxPath) order(t) else t) }
         return if (ch.isEmpty()) r else r.with(*ch.toTypedArray())
     }
 
@@ -266,18 +266,21 @@ class EpubBook internal constructor(private val file: EpubFile, val state: EpubS
     private fun prune(x: String): String { var t = x; while (true) { val n = Regex("<li[^>]*>\\s*(<span[^>]*>[^<]*</span>)?\\s*</li>").replace(Regex("<ol[^>]*>\\s*</ol>").replace(t, ""), ""); if (n == t) break; t = n }
         for (e in Markup.tree(t).all().filter { it.local == "nav" }.toList().reversed()) if (e.all().none { it.local == "ol" }) t = t.removeRange(e.start, e.end); return t }
     private fun tocRemove(ks: Set<Int>): EpubBook { if (ks.isEmpty()) return this; val gone = ks.map { flat[it].path to flat[it].frag }.toSet(); return tocRemove { (it.path to it.frag) in gone } }
-    private fun tocRemove(gone: (TocNode) -> Boolean): EpubBook {
+    private fun tocRemove(paths: Set<String> = emptySet(), gone: (TocNode) -> Boolean): EpubBook {
+        // içindekiler hiç boş kalamaz: kalan ilk sayfaya kitabın adıyla tek satır
+        fun last(ncx: Boolean, ns: String): String { val p = spine.firstOrNull { it !in paths && it != navPath } ?: return ""; val href = Markup.esc(relative((if (ncx) ncxPath else navPath)!!, p), true); val n = Markup.esc(info.title.ifBlank { "1" }); return if (ncx) "<${ns}navPoint id=\"pb-ilk\" playOrder=\"1\"><${ns}navLabel><${ns}text>$n</${ns}text></${ns}navLabel><${ns}content src=\"$href\"/></${ns}navPoint>" else "<li><a href=\"$href\">$n</a></li>" }
         return tocEdit { t, l, ncx ->
             fun out(n: TocNode): String { val dead = gone(n); if (n.kids.isEmpty()) return if (dead) "" else t.substring(n.start, n.end); val kids = n.kids.joinToString("\n") { out(it) }
-                if (dead) return kids; val a = n.kids.first().start; val b = n.kids.last().end; val r = t.substring(n.start, a) + kids + t.substring(b, n.end); return if (kids.isBlank() && !ncx) Regex("<ol[^>]*>\\s*</ol>").replace(r, "") else r }
-            if (l.isEmpty()) t else l.joinToString("\n") { out(it) }.let { x -> if (x.isBlank()) t else t.replaceRange(l.first().start, l.last().end, x) } } }
+                if (dead || n.path.isEmpty() && kids.isBlank()) return kids; val a = n.kids.first().start; val b = n.kids.last().end; val r = t.substring(n.start, a) + kids + t.substring(b, n.end); return if (kids.isBlank() && !ncx) Regex("<ol[^>]*>\\s*</ol>").replace(r, "") else r }
+            if (l.isEmpty()) t else l.joinToString("\n") { out(it) }.let { x -> t.replaceRange(l.first().start, l.last().end, x.ifBlank { last(ncx, prefix(t, l[0], ncx)) }) } } }
+    private fun prefix(t: String, n: TocNode, ncx: Boolean): String = if (!ncx) "" else Regex("^<([A-Za-z0-9_.-]+:)").find(t.substring(n.start, minOf(t.length, n.start + 40)))?.groupValues?.get(1).orEmpty()
     private fun tocSort(): EpubBook { val at = spine.withIndex().associate { it.value to it.index }; fun key(n: TocNode) = n.flat().mapNotNull { at[it.path] }.minOrNull() ?: Int.MAX_VALUE
         return tocEdit { t, l, _ -> val s = l.sortedBy(::key); if (s == l) t else t.replaceRange(l.first().start, l.last().end, s.joinToString("\n") { t.substring(it.start, it.end) }) } }
     private fun tocAdd(path: String, id: String, title: String, block: Int): EpubBook {
         val at = spine.withIndex().associate { it.value to it.index }; val me = at[path] ?: return this; val d = doc(path)!!; val my = d.idAt(id)
         // kendisinden önce gelen son satırın ardına
         fun before(n: TocNode): Boolean { val s = at[n.path] ?: return false; return s < me || s == me && (n.frag.isEmpty() || d.idAt(n.frag) in 0 until my) }
-        return tocEdit { t, l, ncx -> val p = (if (ncx) ncxPath else navPath)!!; val href = Markup.esc(relative(p, path) + "#" + id, true); val ns = if (ncx && l.isNotEmpty()) Regex("^<([A-Za-z0-9_.-]+:)").find(t.substring(l[0].start, minOf(t.length, l[0].start + 40)))?.groupValues?.get(1).orEmpty() else ""
+        return tocEdit { t, l, ncx -> val p = (if (ncx) ncxPath else navPath)!!; val href = Markup.esc(relative(p, path) + "#" + id, true); val ns = l.firstOrNull()?.let { prefix(t, it, ncx) }.orEmpty()
             val x = if (ncx) "<${ns}navPoint id=\"pb-$me-$block\" playOrder=\"1\"><${ns}navLabel><${ns}text>${Markup.esc(title)}</${ns}text></${ns}navLabel><${ns}content src=\"$href\"/></${ns}navPoint>" else "<li><a href=\"$href\">${Markup.esc(title)}</a></li>"
             val prev = l.flatMap { it.flat() }.lastOrNull(::before); val top = l.firstOrNull()
             when { prev != null -> { val pos = if (prev.kids.isEmpty()) prev.end else l.last { it.start <= prev.start }.end; t.replaceRange(pos, pos, "\n$x") }; top != null -> t.replaceRange(top.start, top.start, "$x\n"); else -> tops(t, if (ncx) Markup.xml(t) else Markup.tree(t), ncx)?.let { t.replaceRange(it.innerStart, it.innerStart, "\n$x\n") } ?: t } }
