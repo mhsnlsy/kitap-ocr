@@ -249,7 +249,7 @@ object BookCompiler {
         return CompiledBook(m, sections, pages.size, notes)
     }
 
-    private fun unnamed(t: String) = t.isBlank() || t in setOf("Adsız kitap", "Yeni kitap", "Untitled book", "New book")
+    private fun unnamed(t: String) = t.isBlank() || t in setOf("Adsız kitap", "Yeni kitap", "Untitled book", "New book", "Libro sin título", "Libro nuevo")
 
     /** Taramada iç kapak yoksa Künye'deki bilgilerden üretilir; kitap her zaman iç kapakla başlar. */
     private fun titleFromMeta(m: BookMeta): Section? {
