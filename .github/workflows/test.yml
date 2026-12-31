@@ -18,5 +18,5 @@ jobs:
           for f in glob.glob('*/build/test-results/**/*.xml', recursive=True):
               s=open(f).read(); m=re.search(r'<testsuite name="([^"]+)" tests="(\d+)" skipped="(\d+)" failures="(\d+)" errors="(\d+)"',s)
               if m: print(*m.groups())
-              for n,t in re.findall(r'<testcase name="(\w+)"[^>]*>\s*<failure message="(.*?)" type',s,re.S): print('  HATA',n,t[:600])
+              for n,t in re.findall(r'<testcase name="([^"]+)"[^>]*>\s*<failure message="(.*?)" type',s,re.S): print('  HATA',n,t[:600])
           P

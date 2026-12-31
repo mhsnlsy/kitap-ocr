@@ -83,7 +83,7 @@ class OrtakTest {
         assertEquals("los habitantes del puerto teórico-práctico", Dehyphenate.apply("los habi-\ntantes del puerto teórico-\npráctico"))
     }
     @Test fun ispanyolcaKitap() {
-        fun pg(vararg ls: String) = SourcePage(ls.flatMapIndexed { i, l -> l.split(' ').mapIndexed { j, w -> WordBox(w, .1f + j * .08f, .08f + i * .03f, .07f, .02f, .95f, line = i, block = 0) } }, ls.joinToString("\n"), 1200, 1800)
+        fun pg(vararg ls: String) = SourcePage(ls.flatMapIndexed { i, l -> l.split(' ').mapIndexed { j, w -> WordBox(w, .1f + j * .08f, if (i == 0) .06f else .12f + i * .03f, .07f, if (i == 0) .035f else .02f, .95f, line = i, block = if (i == 0) 0 else 1) } }, ls.joinToString("\n"), 1200, 1800)
         val b = BookCompiler.compile(BookMeta("El puerto", "Ana Ruiz", "", "", "es"), listOf(
             pg("ÍNDICE", "Prólogo 7", "Capítulo primero 9", "Capítulo segundo 21", "Bibliografía 40"),
             pg("PRÓLOGO", "El autor escribió estas páginas durante el invierno,", "cuando los barcos ya no salían del puerto."),
