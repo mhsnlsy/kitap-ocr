@@ -42,6 +42,7 @@ struct KokGorunum: View {
             case "tara": TaramaGorunumu(kitap: k.id)
             case "ayar": AyarGorunumu()
             case "duzenle", "duzenle-oge", "duzenle-supheli", "duzenle-bolum", "duzenle-bul": NavigationView { Duzenle(kitap: k.id, ilk: e) }.navigationViewStyle(.stack)
+            case "epub", "epub-oge", "epub-bolum", "epub-kunye", "epub-bul": NavigationView { EpubGorunumu(ilk: try? Cikti.dosyaYaz(k, "epub", Cikti.epub(k)), deneme: e) }.navigationViewStyle(.stack)
             case "pdf": NavigationView { PdfGorunumu() }.navigationViewStyle(.stack)
             case "pdf-secili", "pdf-bol", "pdf-imza", "pdf-imzali", "pdf-imza-ciz": NavigationView { PdfGorunumu(ilk: try? Cikti.dosyaYaz(k, "pdf", Cikti.pdf(k)), ilkAd: k.ad, deneme: e) }.navigationViewStyle(.stack)
             case "kunye": Kunye(kitap: k)
@@ -77,12 +78,14 @@ struct Kitaplik: View {
                     Text(tx("Sayfaları tara, metin telefonunda okunsun, dipnotları bağlı bir EPUB olarak al.", "Scan the pages, let your phone read them, and get an EPUB with working footnotes.", "Escanea las páginas, deja que tu teléfono las lea y obtén un EPUB con notas al pie que funcionan.")).font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
                     Button { belgeAc() } label: { Label(tx("Tek sayfa tara", "Scan a single page", "Escanear una sola página"), systemImage: "doc.viewfinder").frame(minWidth: 180, minHeight: 32) }.buttonStyle(.bordered)
                     NavigationLink { PdfGorunumu() } label: { pdfYazi.frame(minWidth: 180, minHeight: 32) }.buttonStyle(.bordered)
+                    NavigationLink { EpubGorunumu() } label: { epubYazi.frame(minWidth: 180, minHeight: 32) }.buttonStyle(.bordered)
                     Button { yeni = true } label: { Text(tx("İlk kitabı ekle", "Add your first book", "Añade tu primer libro")).frame(minWidth: 180, minHeight: 32).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent).padding(.top, 6)
                 }.padding(32).sutun(520)
             } else {
                 List {
                     Section { Button { belgeAc() } label: { Label(tx("Tek sayfa tara", "Scan a single page", "Escanear una sola página"), systemImage: "doc.viewfinder").font(.body.weight(.medium)).foregroundColor(Renk.vurgu).frame(maxWidth: .infinity, minHeight: 34) }.listRowBackground(Renk.kart)
-                        NavigationLink { PdfGorunumu() } label: { pdfYazi.font(.body.weight(.medium)).foregroundColor(Renk.vurgu).frame(maxWidth: .infinity, minHeight: 34) }.listRowBackground(Renk.kart) }
+                        NavigationLink { PdfGorunumu() } label: { pdfYazi.font(.body.weight(.medium)).foregroundColor(Renk.vurgu).frame(maxWidth: .infinity, minHeight: 34) }.listRowBackground(Renk.kart)
+                        NavigationLink { EpubGorunumu() } label: { epubYazi.font(.body.weight(.medium)).foregroundColor(Renk.vurgu).frame(maxWidth: .infinity, minHeight: 34) }.listRowBackground(Renk.kart) }
                     Section { ForEach(depo.kitaplar) { k in
                         NavigationLink(tag: k.id, selection: $ac) { KitapGorunumu(id: k.id) } label: { satir(k) }.listRowBackground(Renk.kart)
                     } }
@@ -98,6 +101,7 @@ struct Kitaplik: View {
         .sheet(isPresented: $ayar) { AyarGorunumu() }
         .fullScreenCover(isPresented: $belgeTara, onDismiss: belgeBitti) { if let b = belge { TaramaGorunumu(kitap: b) } }
     }
+    private var epubYazi: some View { Label(tx("EPUB düzenle", "Edit an EPUB", "Editar un EPUB"), systemImage: "text.badge.checkmark") }
     private var pdfYazi: some View { Label(tx("PDF birleştir, böl, imzala", "Merge, split, sign PDFs", "Unir, dividir y firmar PDF"), systemImage: "doc.on.doc") }
     /// Tarama bitince belge açılır; hiç sayfa çekilmediyse boş belge kalmaz.
     private func belgeBitti() {

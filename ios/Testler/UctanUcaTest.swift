@@ -73,6 +73,17 @@ final class UctanUcaTest: XCTestCase {
         PdfIs.imzaSil()
     }
 
+    /// Dışarıdan gelen EPUB: açma, metin, bölüm adı, bul-değiştir, künye, kapak, taslak ve yeni dosya.
+    func testEpub() throws {
+        EpubIs.temizle(); defer { EpubIs.temizle() }; let b = try EpubIs.ac(yol("test-epub3.epub")), l = b.lines(); print("SONUC epub satır=\(l.count) bölüm=\(b.chapters.count)"); XCTAssertGreaterThan(l.count, 50); XCTAssertEqual(Set(l.map { $0.key }).count, l.count)
+        let p = try XCTUnwrap(l.first { $0.kind == .text && $0.text.count > 60 }), c = try XCTUnwrap(b.chapters.last { $0.movable }); let i = b.info
+        let r = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 450)).image { x in UIColor.red.setFill(); x.fill(CGRect(x: 0, y: 0, width: 300, height: 450)) }
+        let y = b.setText(path: p.path, block: p.block, new: "Eklenen cümle. " + p.text).rename(chapter: c.index, title: "Yeni Bölüm Adı").setInfo(n: EpubInfo(title: "Yepyeni Kitap", authors: i.authors, publisher: "Yayın", date: i.date, language: i.language)).setCover(name: try EpubIs.kapakYaz(r, b.coverFormat))
+        EpubIs.yaz(y); XCTAssertEqual(EpubIs.yarim(), "test-epub3"); let t = try EpubIs.surdur(); XCTAssertEqual(t.info.title, "Yepyeni Kitap"); let u = try EpubIs.cikar(t, "deneme"), n = try IosCore.shared.openEpub(path: u.path, state: nil)
+        XCTAssertEqual(n.info.publisher, "Yayın"); XCTAssertTrue(n.chapters.contains { $0.title == "Yeni Bölüm Adı" }); XCTAssertTrue(n.lines().contains { $0.text.hasPrefix("Eklenen cümle. ") }); XCTAssertNotNil(IosCore.shared.epubCover(b: n).flatMap { UIImage(data: $0) })
+        XCTAssertThrowsError(try EpubIs.ac(yol("sayfa01.jpg"))) { print("SONUC epub hata=\($0.localizedDescription)") }; XCTAssertEqual(EpubIs.yarim(), "test-epub3")
+    }
+
     /// Dili "tr" başlayan kitapta İngilizce sayfalar kendiliğinden tanınır, İngilizce okunur ve EPUB İngilizce olur.
     func testIngilizceKendiliginden() throws {
         Ayarlar.kur(); var k = Kitap(ad: "The Harbour"); k.dil = "tr"; Depo.ortak.ekle(k); defer { Depo.ortak.sil(k.id) }

@@ -166,7 +166,7 @@ struct Duzenle: View {
 }
 
 /// Seçilebilir küçük düğme
-private struct Secim: View {
+struct Secim: View {
     let ad: String; let acik: Bool; let sec: () -> Void
     var body: some View {
         Button(action: sec) { Text(ad).font(.subheadline).padding(.horizontal, 12).padding(.vertical, 7).foregroundColor(acik ? Renk.vurguUstu : .primary).background(acik ? Renk.vurgu : Color.clear, in: Capsule()).overlay(Capsule().stroke(Renk.vurgu.opacity(acik ? 0 : 0.6))) }.buttonStyle(.plain).accessibilityAddTraits(acik ? .isSelected : [])
@@ -320,7 +320,7 @@ private struct BolumGorunumu: View {
         if k.sections.count > 1 { Button(role: .destructive) { silinen = s } label: { Label(tx("Bölümü sil", "Delete chapter", "Eliminar capítulo"), systemImage: "trash") } }
     }
 }
-private struct BolumAdi: View {
+struct BolumAdi: View {
     @State var ad: String; let bitti: (String) -> Void
     @Environment(\.dismiss) private var kapat
     var body: some View {

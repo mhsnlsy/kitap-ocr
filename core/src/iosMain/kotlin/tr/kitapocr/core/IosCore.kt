@@ -161,6 +161,19 @@ object IosCore {
     /** Bölümün ilk ve son sayfası; yoksa boş. */
     fun pagesOf(s: EditSection): List<Int> { val n = s.blocks.flatMap { it.pieces }.map { it.page }.filter { it > 0 }; return if (n.isEmpty()) emptyList() else listOf(n.min(), n.max()) }
 
+    /** Dışarıdan gelen EPUB'u açar; [state] kayıtlı taslak. Hata "bozuk", "korumali" ya da "epub-degil" iletisiyle gelir. */
+    @Throws(Throwable::class)
+    fun openEpub(path: String, state: String?): EpubBook = EpubFile(FileSource(path)).book(state?.let { EpubState.decode(it) } ?: EpubState()).also { it.chapters }
+    @Throws(Throwable::class)
+    fun writeEpub(book: EpubBook, path: String, images: String) {
+        val f = platform.posix.fopen(path, "wb") ?: error("yazılamadı")
+        try { book.write(object : OutStream() {
+            override fun write(b: Int) = write(byteArrayOf(b.toByte()))
+            override fun write(b: ByteArray, off: Int, len: Int) { if (len > 0) check(b.usePinned { platform.posix.fwrite(it.addressOf(off), 1u, len.convert(), f) }.toInt() == len) { "yer yok" } }
+        }) { n -> platform.Foundation.NSData.dataWithContentsOfFile("$images/$n")?.toBytes() ?: error("resim yok") } } finally { check(platform.posix.fclose(f) == 0) { "yer yok" } }
+    }
+    fun epubCover(b: EpubBook): NSData? = runCatching { b.coverBytes() }.getOrNull()?.toData()
+
     fun pdfWords(words: List<WordBox>, w: Double, h: Double, measure: (String) -> Double): List<PdfWord> =
         PageLayoutText.place(words, w.toFloat(), h.toFloat()) { measure(it).toFloat() }.map { PdfWord(it.text, it.x.toDouble(), it.baseline.toDouble(), it.size.toDouble(), it.scaleX.toDouble()) }
     /** Sayfaların düz metni; üst başlıklar atılmış, sayfa sonu tireleri birleştirilmiş. */
