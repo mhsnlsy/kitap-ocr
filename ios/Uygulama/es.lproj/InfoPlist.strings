@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "La cámara se usa para escanear las páginas del libro y leer el código de barras del ISBN. Las imágenes nunca salen de tu teléfono.";
+"NSPhotoLibraryAddUsageDescription" = "La página escaneada se guarda en Fotos cuando tocas Guardar imagen.";

@@ -31,17 +31,17 @@ import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-enum class ExportKind(private val tr: String, private val en: String, val ext: String, val mime: String) {
-    EPUB_TEXT("Yalnız EPUB (metin)", "EPUB only (text)", "epub", "application/epub+zip"),
-    PDF_LAYOUT("Yalnız PDF (sayfa düzeninde metin)", "PDF only (text in page layout)", "pdf", "application/pdf"),
-    PDF_SEARCHABLE("PDF — fotoğraf + görünmez metin (arşiv)", "PDF — photo + invisible text (archive)", "pdf", "application/pdf"),
-    PDF_IMAGES("PDF — yalnız fotoğraflar", "PDF — photos only", "pdf", "application/pdf"),
-    EPUB_FXL("EPUB — fotoğraf + metin katmanı (arşiv)", "EPUB — photo + text layer (archive)", "epub", "application/epub+zip"),
-    TXT("Düz metin (TXT)", "Plain text (TXT)", "txt", "text/plain"),
-    HTML("HTML", "HTML", "html", "text/html"),
-    JSON("OCR verisi (JSON)", "OCR data (JSON)", "json", "application/json"),
-    ZIP("Sayfa görüntüleri (ZIP)", "Page images (ZIP)", "zip", "application/zip");
-    val label: String get() = tx(tr, en)
+enum class ExportKind(private val tr: String, private val en: String, private val es: String, val ext: String, val mime: String) {
+    EPUB_TEXT("Yalnız EPUB (metin)", "EPUB only (text)", "Solo EPUB (texto)", "epub", "application/epub+zip"),
+    PDF_LAYOUT("Yalnız PDF (sayfa düzeninde metin)", "PDF only (text in page layout)", "Solo PDF (texto con la disposición de la página)", "pdf", "application/pdf"),
+    PDF_SEARCHABLE("PDF — fotoğraf + görünmez metin (arşiv)", "PDF — photo + invisible text (archive)", "PDF: foto + texto invisible (archivo)", "pdf", "application/pdf"),
+    PDF_IMAGES("PDF — yalnız fotoğraflar", "PDF — photos only", "PDF: solo fotos", "pdf", "application/pdf"),
+    EPUB_FXL("EPUB — fotoğraf + metin katmanı (arşiv)", "EPUB — photo + text layer (archive)", "EPUB: foto + capa de texto (archivo)", "epub", "application/epub+zip"),
+    TXT("Düz metin (TXT)", "Plain text (TXT)", "Texto sin formato (TXT)", "txt", "text/plain"),
+    HTML("HTML", "HTML", "HTML", "html", "text/html"),
+    JSON("OCR verisi (JSON)", "OCR data (JSON)", "Datos de OCR (JSON)", "json", "application/json"),
+    ZIP("Sayfa görüntüleri (ZIP)", "Page images (ZIP)", "Imágenes de las páginas (ZIP)", "zip", "application/zip");
+    val label: String get() = tx(tr, en, es)
 }
 
 class Exporter(private val ctx: Context, private val repo: Repository) {
@@ -149,9 +149,9 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
     suspend fun write(book: BookEntity, kind: ExportKind, out: OutputStream, onProgress: (Float) -> Unit = {}) {
         val all = repo.pageList(book.id)
         val pages = all.filter { it.dupOf == null }.ifEmpty { all }
-        require(pages.isNotEmpty()) { tx("Kitapta sayfa yok", "The book has no pages") }
+        require(pages.isNotEmpty()) { tx("Kitapta sayfa yok", "The book has no pages", "El libro no tiene páginas") }
         val needsText = kind !in setOf(ExportKind.PDF_IMAGES, ExportKind.ZIP, ExportKind.PDF_SEARCHABLE, ExportKind.EPUB_FXL)
-        require(!needsText || pages.any { it.effectiveText.isNotBlank() }) { tx("Henüz okunmuş metin yok; önce OCR'ı çalıştırın", "No text has been read yet; read the pages first") }
+        require(!needsText || pages.any { it.effectiveText.isNotBlank() }) { tx("Henüz okunmuş metin yok; önce OCR'ı çalıştırın", "No text has been read yet; read the pages first", "Todavía no se ha leído ningún texto; lee primero las páginas") }
         val meta = BookMeta(book.title, book.author, book.publisher, book.year, book.language,
             identifier = tr.kitapocr.core.Isbn.normalize(book.isbn)?.let { "urn:isbn:$it" } ?: ("urn:uuid:" + java.util.UUID.randomUUID()))
         val coverPage = pages.firstOrNull { it.id == book.coverPageId } ?: pages.first()
@@ -179,7 +179,7 @@ class Exporter(private val ctx: Context, private val repo: Repository) {
             ExportKind.ZIP -> {
                 val z = ZipOutputStream(out)
                 pages.forEachIndexed { i, p ->
-                    z.putNextEntry(ZipEntry(tx("sayfa_%04d.%s", "page_%04d.%s").format(i + 1, ext(p.imagePath))))
+                    z.putNextEntry(ZipEntry(tx("sayfa_%04d.%s", "page_%04d.%s", "pagina_%04d.%s").format(i + 1, ext(p.imagePath))))
                     z.write(File(p.imagePath).readBytes()); z.closeEntry(); onProgress((i + 1f) / pages.size)
                 }
                 z.finish()

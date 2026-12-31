@@ -16,9 +16,9 @@ import tr.kitapocr.tx
 @Composable
 fun LangPicker(value: String?, onChange: (String?) -> Unit) {
     Column {
-        Text(tx("Kitabın dili", "Book language"), style = MaterialTheme.typography.labelMedium)
+        Text(tx("Kitabın dili", "Book language", "Idioma del libro"), style = MaterialTheme.typography.labelMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((v, l) in listOf(null to tx("Otomatik", "Automatic"), "tr" to "Türkçe", "en" to "English")) FilterChip(value == v, { onChange(v) }, label = { Text(l) })
+            for ((v, l) in listOf(null to tx("Otomatik", "Automatic", "Automático"), "tr" to "Türkçe", "en" to "English", "es" to "Español")) FilterChip(value == v, { onChange(v) }, label = { Text(l) })
         }
     }
 }

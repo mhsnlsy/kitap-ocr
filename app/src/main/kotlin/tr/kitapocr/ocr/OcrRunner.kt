@@ -186,8 +186,8 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
         }
         currentCoroutineContext().ensureActive()
         val res = tr.kitapocr.core.PagePrep.clean(img, map, flat, finger)
-        val note = if (res.fingerOnText) tx("Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin.", "A finger covers part of the text, which cannot be read. Capture this page again.")
-            else if (p.spreadMode == 2 && p.basePath == null && p.correctedText != null) tx("Elle düzeltilmiş sayfa ayrılmaz; önce düzeltmeyi geri alın.", "A page you corrected by hand is not split; undo the correction first.") else if (lost) tx("Belgenin kenarları bulunamadı, fotoğrafın tamamı kullanıldı. Köşeleri \"Kenarları düzelt\" ile ayarlayabilirsiniz.", "The edges of the document were not found, so the whole photo was used. You can set the corners with \"Adjust edges\".") else null
+        val note = if (res.fingerOnText) tx("Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin.", "A finger covers part of the text, which cannot be read. Capture this page again.", "Un dedo tapa parte del texto, que no se puede leer. Vuelve a capturar esta página.")
+            else if (p.spreadMode == 2 && p.basePath == null && p.correctedText != null) tx("Elle düzeltilmiş sayfa ayrılmaz; önce düzeltmeyi geri alın.", "A page you corrected by hand is not split; undo the correction first.", "Una página que corregiste a mano no se divide; deshaz primero la corrección.") else if (lost) tx("Belgenin kenarları bulunamadı, fotoğrafın tamamı kullanıldı. Köşeleri \"Kenarları düzelt\" ile ayarlayabilirsiniz.", "The edges of the document were not found, so the whole photo was used. You can set the corners with \"Adjust edges\".", "No se encontraron los bordes del documento, así que se usó la foto entera. Puedes fijar las esquinas con “Ajustar bordes”.") else null
         if (res.image === img && !cut) repo.setCleaned(id, null, note)
         else { val out = BitmapIo.toBitmap(res.image); try { repo.setCleaned(id, out, note) } finally { out.recycle() } }
     }
@@ -198,14 +198,14 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
      */
     suspend fun process(pageId: Long, choice: EngineChoice, onProgress: ((Float) -> Unit)? = null,
                         onWords: ((List<WordBox>) -> Unit)? = null, onReady: ((PageEntity) -> Unit)? = null): Result<PageEntity> {
-        val before = repo.getPage(pageId) ?: return Result.failure(IllegalStateException(tx("Sayfa bulunamadı", "Page not found")))
+        val before = repo.getPage(pageId) ?: return Result.failure(IllegalStateException(tx("Sayfa bulunamadı", "Page not found", "No se encontró la página")))
         return try {
             withEngines {
                 repo.mutatePage(pageId) { it.copy(status = PageStatus.RUNNING.name, error = null) }
                 try { autoOrient(before) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
                 // Temizlik başarısız olursa (ör. bellek) sayfa eldeki görüntüyle yine okunur
                 try { cleanPage(pageId) } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
-                val page = repo.mutatePage(pageId) { it.copy(status = PageStatus.RUNNING.name, error = null) } ?: error(tx("Sayfa silinmiş", "The page was deleted"))
+                val page = repo.mutatePage(pageId) { it.copy(status = PageStatus.RUNNING.name, error = null) } ?: error(tx("Sayfa silinmiş", "The page was deleted", "Se eliminó la página"))
                 onReady?.invoke(page)
                 val prepared = prepare(page)
                 var processedPath: String? = null
@@ -231,10 +231,10 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
                         ocrJson = OcrJson.encodeToString(res), ocrText = res.text,
                         durationMs = res.durationMs, meanConf = res.meanConfidence, wordCount = res.words.size,
                         processedPath = processedPath, error = null, printed = res.printed,
-                        note = cur.note ?: if (HybridMerge.shaky(res.words)) tx("Fotoğraf titrek ya da çok bulanık; birçok sözcük yanlış okunmuş olabilir. Sayfayı yeniden çekin.", "The photo is shaky or too blurry; many words may be wrong. Capture this page again.") else null,
+                        note = cur.note ?: if (HybridMerge.shaky(res.words)) tx("Fotoğraf titrek ya da çok bulanık; birçok sözcük yanlış okunmuş olabilir. Sayfayı yeniden çekin.", "The photo is shaky or too blurry; many words may be wrong. Capture this page again.", "La foto está movida o demasiado borrosa; muchas palabras pueden estar mal. Vuelve a capturar esta página.") else null,
                         correctedText = cur.correctedText?.takeIf { it != res.text },
                     )
-                } ?: error(tx("Sayfa silinmiş", "The page was deleted"))
+                } ?: error(tx("Sayfa silinmiş", "The page was deleted", "Se eliminó la página"))
                 repo.refreshDuplicates(pageId)
                 repo.refreshLanguage(page.bookId)
                 Result.success(repo.getPage(pageId) ?: saved)

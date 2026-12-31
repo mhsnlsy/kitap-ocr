@@ -3,7 +3,7 @@ package tr.kitapocr.core
 
 /** EPUB 3 Fixed Layout (sayfa görüntüsü + görünmez, aranabilir/seçilebilir OCR metin katmanı). */
 object EpubWriter {
-    private val UNTITLED get() = BookLang.t("Adsız kitap", "Untitled book")
+    private val UNTITLED get() = BookLang.t("Adsız kitap", "Untitled book", "Libro sin título")
     private val CSS = """
 html, body { margin: 0; padding: 0; background: #ffffff; }
 .page { position: relative; overflow: hidden; margin: 0; padding: 0; }
@@ -85,7 +85,7 @@ html, body { margin: 0; padding: 0; background: #ffffff; }
 <nav epub:type="page-list" hidden="hidden"><ol>
 """)
         for (p in pages) sb.append("<li><a href=\"page%04d.xhtml\">%d</a></li>\n".fmt(p.index + 1, p.index + 1))
-        sb.append("</ol></nav>\n<nav epub:type=\"landmarks\" hidden=\"hidden\"><ol><li><a epub:type=\"bodymatter\" href=\"page0001.xhtml\">${BookLang.t("Başlangıç", "Start")}</a></li></ol></nav>\n</body>\n</html>\n")
+        sb.append("</ol></nav>\n<nav epub:type=\"landmarks\" hidden=\"hidden\"><ol><li><a epub:type=\"bodymatter\" href=\"page0001.xhtml\">${BookLang.t("Başlangıç", "Start", "Inicio")}</a></li></ol></nav>\n</body>\n</html>\n")
         return sb.toString()
     }
 

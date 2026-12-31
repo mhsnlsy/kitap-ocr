@@ -81,13 +81,13 @@ fun ZoomableImage(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap == null) { Text(tx("Yükleniyor…", "Loading…")); return@BoxWithConstraints }
+        if (bitmap == null) { Text(tx("Yükleniyor…", "Loading…", "Cargando…")); return@BoxWithConstraints }
         val density = LocalDensity.current
         val vw = with(density) { maxWidth.toPx() }; val vh = with(density) { maxHeight.toPx() }
         val k = minOf(vw / bitmap.width, vh / bitmap.height)
         val fw = with(density) { (bitmap.width * k).toDp() }; val fh = with(density) { (bitmap.height * k).toDp() }
         Box(Modifier.size(fw, fh).graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }) {
-            Image(bitmap.asImageBitmap(), contentDescription = tx("Sayfa", "Page"), modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            Image(bitmap.asImageBitmap(), contentDescription = tx("Sayfa", "Page", "Página"), modifier = Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             if (showBoxes) Canvas(Modifier.fillMaxSize()) {
                 for (w in words) {
                     val low = w.conf < lowConf
@@ -101,12 +101,12 @@ fun ZoomableImage(
 }
 
 /** Motor adı veritabanında Türkçe saklanır; arayüz dilinde gösterilir. */
-fun engineLabel(e: String?): String = e?.replace("Karma", tx("Karma", "Hybrid")) ?: "—"
+fun engineLabel(e: String?): String = e?.replace("Karma", tx("Karma", "Hybrid", "Híbrido")) ?: "—"
 
 /** Atlanan sayfa uyarısı. */
 fun gapText(g: tr.kitapocr.core.PageGap): String = when {
-    g.mixed -> tx("${g.after}. sayfadan sonra ${g.before}. sayfa geliyor; sıra karışmış olabilir.", "Page ${g.before} comes after page ${g.after}; the order may be mixed up.")
-    g.before - g.after - 1 == g.missing && g.missing == 1 -> tx("${g.after + 1}. sayfa eksik görünüyor (boş sayfa da olabilir).", "Page ${g.after + 1} seems to be missing (it may be a blank page).")
-    g.before - g.after - 1 == g.missing -> tx("${g.after + 1}–${g.before - 1}. sayfalar eksik görünüyor.", "Pages ${g.after + 1}–${g.before - 1} seem to be missing.")
-    else -> tx("${g.after} ile ${g.before}. sayfalar arasında ${g.missing} sayfa eksik görünüyor.", "${g.missing} page(s) seem to be missing between pages ${g.after} and ${g.before}.")
+    g.mixed -> tx("${g.after}. sayfadan sonra ${g.before}. sayfa geliyor; sıra karışmış olabilir.", "Page ${g.before} comes after page ${g.after}; the order may be mixed up.", "La página ${g.before} va después de la página ${g.after}; puede que el orden esté mezclado.")
+    g.before - g.after - 1 == g.missing && g.missing == 1 -> tx("${g.after + 1}. sayfa eksik görünüyor (boş sayfa da olabilir).", "Page ${g.after + 1} seems to be missing (it may be a blank page).", "Parece que falta la página ${g.after + 1} (puede ser una página en blanco).")
+    g.before - g.after - 1 == g.missing -> tx("${g.after + 1}–${g.before - 1}. sayfalar eksik görünüyor.", "Pages ${g.after + 1}–${g.before - 1} seem to be missing.", "Parece que faltan las páginas ${g.after + 1}–${g.before - 1}.")
+    else -> tx("${g.after} ile ${g.before}. sayfalar arasında ${g.missing} sayfa eksik görünüyor.", "${g.missing} page(s) seem to be missing between pages ${g.after} and ${g.before}.", "Parece que faltan páginas (${g.missing}) entre la ${g.after} y la ${g.before}.")
 }

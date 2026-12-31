@@ -77,37 +77,37 @@ fun LibraryScreen(c: AppContainer, nav: NavController) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importUris = it }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(tx("Kitaplarım", "My books")) }, actions = {
-            IconButton({ nav.navigate("settings") }) { Icon(Icons.Default.Settings, tx("OCR ve uygulama ayarları", "Reading and app settings")) } }) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { newBook = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text(tx("Yeni kitap oluştur", "Create a new book")) }) },
+        topBar = { TopAppBar(title = { Text(tx("Kitaplarım", "My books", "Mis libros")) }, actions = {
+            IconButton({ nav.navigate("settings") }) { Icon(Icons.Default.Settings, tx("OCR ve uygulama ayarları", "Reading and app settings", "Ajustes de lectura y de la app")) } }) },
+        floatingActionButton = { ExtendedFloatingActionButton(onClick = { newBook = true }, icon = { Icon(Icons.Default.Add, null) }, text = { Text(tx("Yeni kitap oluştur", "Create a new book", "Crear un libro nuevo")) }) },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button({ newBook = true }, Modifier.weight(1f).height(56.dp)) { Icon(Icons.Default.MenuBook, null); Spacer(Modifier.width(8.dp)); Text(tx("Yeni kitap", "New book")) }
+                    Button({ newBook = true }, Modifier.weight(1f).height(56.dp)) { Icon(Icons.Default.MenuBook, null); Spacer(Modifier.width(8.dp)); Text(tx("Yeni kitap", "New book", "Libro nuevo")) }
                     FilledTonalButton({ picker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "application/pdf")) }, Modifier.weight(1f).height(56.dp)) {
-                        Icon(Icons.Default.FileUpload, null); Spacer(Modifier.width(8.dp)); Text(tx("Dosya aktar", "Import files")) }
+                        Icon(Icons.Default.FileUpload, null); Spacer(Modifier.width(8.dp)); Text(tx("Dosya aktar", "Import files", "Importar archivos")) }
                 }
-                FilledTonalButton({ scope.launch { nav.navigate("scan/" + c.repo.createBook(tx("Belge", "Document") + " " + formatDate(System.currentTimeMillis()), "", "", "", phoneBookLanguage, doc = true)) } }, Modifier.fillMaxWidth().padding(top = 10.dp).height(56.dp)) {
-                    Icon(Icons.Default.DocumentScanner, null); Spacer(Modifier.width(8.dp)); Text(tx("Tek sayfa tara", "Scan a single page")) }
+                FilledTonalButton({ scope.launch { nav.navigate("scan/" + c.repo.createBook(tx("Belge", "Document", "Documento") + " " + formatDate(System.currentTimeMillis()), "", "", "", phoneBookLanguage, doc = true)) } }, Modifier.fillMaxWidth().padding(top = 10.dp).height(56.dp)) {
+                    Icon(Icons.Default.DocumentScanner, null); Spacer(Modifier.width(8.dp)); Text(tx("Tek sayfa tara", "Scan a single page", "Escanear una sola página")) }
             }
             busy?.let { item { Text(it, color = MaterialTheme.colorScheme.primary) ; LinearProgressIndicator(Modifier.fillMaxWidth()) } }
             if (books.isEmpty()) item {
-                Text(tx("Henüz kitap yok. \"Yeni kitap oluştur\" ile başlayın, ardından fotoğraf, PNG/WEBP veya PDF ekleyin.", "No books yet. Start with \"Create a new book\", then add photos, PNG/WEBP or PDF files."),
+                Text(tx("Henüz kitap yok. \"Yeni kitap oluştur\" ile başlayın, ardından fotoğraf, PNG/WEBP veya PDF ekleyin.", "No books yet. Start with \"Create a new book\", then add photos, PNG/WEBP or PDF files.", "Todavía no hay libros. Empieza con “Crear un libro nuevo” y añade fotos, archivos PNG/WEBP o PDF."),
                     style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 24.dp))
             }
             items(books, key = { it.id }) { b -> BookCard(c, b, statMap[b.id]) { nav.navigate("book/${b.id}") } }
             if (recent.isNotEmpty()) {
-                item { Text(tx("Son işlemler", "Recent"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+                item { Text(tx("Son işlemler", "Recent", "Recientes"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                 items(recent, key = { "r${it.id}" }) { p ->
-                    val title = books.firstOrNull { it.id == p.bookId }?.title ?: tx("Kitap", "Book")
+                    val title = books.firstOrNull { it.id == p.bookId }?.title ?: tx("Kitap", "Book", "Libro")
                     Card(Modifier.fillMaxWidth().clickable { nav.navigate("page/${p.id}") }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             val bmp by rememberBitmap(p.imagePath, 160)
                             bmp?.let { Image(it.asImageBitmap(), null, Modifier.size(48.dp, 64.dp), contentScale = ContentScale.Crop) }
                             Spacer(Modifier.width(12.dp))
                             Column {
-                                Text(tx("$title · Sayfa ${p.position + 1}", "$title · Page ${p.position + 1}"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tx("$title · Sayfa ${p.position + 1}", "$title · Page ${p.position + 1}", "$title · Página ${p.position + 1}"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${statusLabel(p.status)} · ${engineLabel(p.engine)} · ${formatDate(p.updatedAt)}", style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -126,22 +126,22 @@ fun LibraryScreen(c: AppContainer, nav: NavController) {
     }
     if (importUris.isNotEmpty()) {
         // Hedef kitabı seç (ya da yeni oluştur)
-        AlertDialog(onDismissRequest = { importUris = emptyList() }, title = { Text(tx("Hangi kitaba eklensin?", "Add to which book?")) }, text = {
+        AlertDialog(onDismissRequest = { importUris = emptyList() }, title = { Text(tx("Hangi kitaba eklensin?", "Add to which book?", "¿A qué libro añadirla?")) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 books.forEach { b -> TextButton({
                     val uris = importUris; importUris = emptyList()
-                    scope.launch { busy = tx("Aktarılıyor…", "Importing…"); c.importUris(b.id, uris) { busy = it }; busy = null; nav.navigate("book/${b.id}") }
+                    scope.launch { busy = tx("Aktarılıyor…", "Importing…", "Importando…"); c.importUris(b.id, uris) { busy = it }; busy = null; nav.navigate("book/${b.id}") }
                 }) { Text(b.title) } }
                 TextButton({
                     val uris = importUris; importUris = emptyList()
-                    scope.launch { busy = tx("Aktarılıyor…", "Importing…"); val id = c.repo.createBook(tx("Yeni kitap", "New book"), "", "", "", phoneBookLanguage); c.importUris(id, uris) { busy = it }; busy = null; nav.navigate("book/$id") }
-                }) { Text(tx("+ Yeni kitap oluştur", "+ Create a new book")) }
+                    scope.launch { busy = tx("Aktarılıyor…", "Importing…", "Importando…"); val id = c.repo.createBook(tx("Yeni kitap", "New book", "Libro nuevo"), "", "", "", phoneBookLanguage); c.importUris(id, uris) { busy = it }; busy = null; nav.navigate("book/$id") }
+                }) { Text(tx("+ Yeni kitap oluştur", "+ Create a new book", "+ Crear un libro nuevo")) }
             }
-        }, confirmButton = {}, dismissButton = { TextButton({ importUris = emptyList() }) { Text(tx("Vazgeç", "Cancel")) } })
+        }, confirmButton = {}, dismissButton = { TextButton({ importUris = emptyList() }) { Text(tx("Vazgeç", "Cancel", "Cancelar")) } })
     }
 }
 
-fun statusLabel(s: String) = when (s) { "DONE" -> tx("OCR tamam", "Read"); "RUNNING" -> tx("İşleniyor", "Reading"); "ERROR" -> tx("Hata", "Error"); else -> tx("Bekliyor", "Waiting") }
+fun statusLabel(s: String) = when (s) { "DONE" -> tx("OCR tamam", "Read", "Leídos"); "RUNNING" -> tx("İşleniyor", "Reading", "Leyendo"); "ERROR" -> tx("Hata", "Error", "Error"); else -> tx("Bekliyor", "Waiting", "En espera") }
 
 @Composable
 fun BookCard(c: AppContainer, b: BookEntity, st: BookStats?, onClick: () -> Unit) {
@@ -154,7 +154,7 @@ fun BookCard(c: AppContainer, b: BookEntity, st: BookStats?, onClick: () -> Unit
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Row(Modifier.padding(12.dp)) {
             Box(Modifier.size(84.dp, 112.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(6.dp))) {
-                bmp?.let { Image(it.asImageBitmap(), tx("Kapak", "Cover"), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                bmp?.let { Image(it.asImageBitmap(), tx("Kapak", "Cover", "Portada"), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -164,9 +164,9 @@ fun BookCard(c: AppContainer, b: BookEntity, st: BookStats?, onClick: () -> Unit
                 if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
                 val total = st?.total ?: 0; val done = st?.done ?: 0
-                Text(tx("$total sayfa · OCR %${if (total == 0) 0 else done * 100 / total}", "$total ${if (total == 1) "page" else "pages"} · ${if (total == 0) 0 else done * 100 / total}% read"), style = MaterialTheme.typography.bodySmall)
+                Text(tx("$total sayfa · OCR %${if (total == 0) 0 else done * 100 / total}", "$total ${if (total == 1) "page" else "pages"} · ${if (total == 0) 0 else done * 100 / total}% read", "$total ${if (total == 1) "página" else "páginas"} · ${if (total == 0) 0 else done * 100 / total} % leído"), style = MaterialTheme.typography.bodySmall)
                 LinearProgressIndicator(progress = { if (total == 0) 0f else done.toFloat() / total }, Modifier.fillMaxWidth().padding(top = 4.dp))
-                Text(tx("Son işlem: ${formatDate(maxOf(b.updatedAt, st?.lastAt ?: 0))}", "Last change: ${formatDate(maxOf(b.updatedAt, st?.lastAt ?: 0))}"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                Text(tx("Son işlem: ${formatDate(maxOf(b.updatedAt, st?.lastAt ?: 0))}", "Last change: ${formatDate(maxOf(b.updatedAt, st?.lastAt ?: 0))}", "Último cambio: ${formatDate(maxOf(b.updatedAt, st?.lastAt ?: 0))}"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
@@ -181,30 +181,30 @@ fun NewBookDialog(onDismiss: () -> Unit, onCreate: (String, String, String, Stri
     var isbn by remember { mutableStateOf("") }
     var lang by remember { mutableStateOf<String?>(null) }
     var looking by remember { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(tx("Yeni kitap", "New book")) }, text = {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(tx("Yeni kitap", "New book", "Libro nuevo")) }, text = {
         Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tx("Barkodu kamerayla okutmak için \"Oluştur ve tara\"ya basın: tarama ekranı barkodu otomatik okur ve kitap bilgisini internetten getirir.", "To use the barcode, tap \"Create and scan\": the scan screen reads it and looks up the book details online."), style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(isbn, { isbn = it }, label = { Text(tx("ISBN (isteğe bağlı)", "ISBN (optional)")) }, singleLine = true)
+            Text(tx("Barkodu kamerayla okutmak için \"Oluştur ve tara\"ya basın: tarama ekranı barkodu otomatik okur ve kitap bilgisini internetten getirir.", "To use the barcode, tap \"Create and scan\": the scan screen reads it and looks up the book details online.", "Para usar el código de barras, toca “Crear y escanear”: la pantalla de escaneo lo lee y busca en internet los datos del libro."), style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(isbn, { isbn = it }, label = { Text(tx("ISBN (isteğe bağlı)", "ISBN (optional)", "ISBN (opcional)")) }, singleLine = true)
             FilledTonalButton({
                 val n = tr.kitapocr.core.Isbn.normalize(isbn)
-                if (n == null) android.widget.Toast.makeText(ctx, tx("Geçerli bir ISBN yazın.", "Enter a valid ISBN."), android.widget.Toast.LENGTH_SHORT).show()
+                if (n == null) android.widget.Toast.makeText(ctx, tx("Geçerli bir ISBN yazın.", "Enter a valid ISBN.", "Escribe un ISBN válido."), android.widget.Toast.LENGTH_SHORT).show()
                 else scope.launch {
                     looking = true
                     val i = tr.kitapocr.ocr.Lookup.fetch(n); looking = false
-                    if (i == null) android.widget.Toast.makeText(ctx, tx("Kitap bulunamadı ya da internet yok.", "Book not found, or no internet connection."), android.widget.Toast.LENGTH_LONG).show()
+                    if (i == null) android.widget.Toast.makeText(ctx, tx("Kitap bulunamadı ya da internet yok.", "Book not found, or no internet connection.", "No se encontró el libro o no hay conexión a internet."), android.widget.Toast.LENGTH_LONG).show()
                     else { isbn = n; if (t.isBlank()) t = i.title; if (a.isBlank()) a = i.author; if (p.isBlank()) p = i.publisher; if (y.isBlank()) y = i.year }
                 }
-            }, Modifier.fillMaxWidth(), enabled = !looking) { Text(if (looking) tx("Aranıyor…", "Searching…") else tx("ISBN'den bilgileri getir (internet)", "Get details from ISBN (internet)")) }
-            OutlinedTextField(t, { t = it }, label = { Text(tx("Kitap adı", "Title")) }, singleLine = true)
-            OutlinedTextField(a, { a = it }, label = { Text(tx("Yazar", "Author")) }, singleLine = true)
-            OutlinedTextField(p, { p = it }, label = { Text(tx("Yayınevi", "Publisher")) }, singleLine = true)
-            OutlinedTextField(y, { y = it }, label = { Text(tx("Basım yılı", "Year")) }, singleLine = true)
+            }, Modifier.fillMaxWidth(), enabled = !looking) { Text(if (looking) tx("Aranıyor…", "Searching…", "Buscando…") else tx("ISBN'den bilgileri getir (internet)", "Get details from ISBN (internet)", "Obtener datos con el ISBN (internet)")) }
+            OutlinedTextField(t, { t = it }, label = { Text(tx("Kitap adı", "Title", "Título")) }, singleLine = true)
+            OutlinedTextField(a, { a = it }, label = { Text(tx("Yazar", "Author", "Autor")) }, singleLine = true)
+            OutlinedTextField(p, { p = it }, label = { Text(tx("Yayınevi", "Publisher", "Editorial")) }, singleLine = true)
+            OutlinedTextField(y, { y = it }, label = { Text(tx("Basım yılı", "Year", "Año")) }, singleLine = true)
             LangPicker(lang) { lang = it }
         }
     }, confirmButton = {
         Row {
-            TextButton({ onCreate(t, a, p, y, tr.kitapocr.core.Isbn.normalize(isbn) ?: isbn.trim(), lang, false) }) { Text(tx("Yalnız oluştur", "Create only")) }
-            TextButton({ onCreate(t, a, p, y, tr.kitapocr.core.Isbn.normalize(isbn) ?: isbn.trim(), lang, true) }) { Text(tx("Oluştur ve tara", "Create and scan")) }
+            TextButton({ onCreate(t, a, p, y, tr.kitapocr.core.Isbn.normalize(isbn) ?: isbn.trim(), lang, false) }) { Text(tx("Yalnız oluştur", "Create only", "Solo crear")) }
+            TextButton({ onCreate(t, a, p, y, tr.kitapocr.core.Isbn.normalize(isbn) ?: isbn.trim(), lang, true) }) { Text(tx("Oluştur ve tara", "Create and scan", "Crear y escanear")) }
         }
-    }, dismissButton = { TextButton(onDismiss) { Text(tx("Vazgeç", "Cancel")) } })
+    }, dismissButton = { TextButton(onDismiss) { Text(tx("Vazgeç", "Cancel", "Cancelar")) } })
 }

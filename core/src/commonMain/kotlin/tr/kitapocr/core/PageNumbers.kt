@@ -12,7 +12,7 @@ object PageNumbers {
         if (words.isEmpty()) return words
         val lines = words.groupBy { it.block to it.line }
         // İçindekiler sayfası: satır sonlarındaki/ayrı sütundaki numaralar içeriktir; sayfanın kendi numarasını derleyici ayıklar
-        if (lines.values.count { ws -> ws.last().text.matches(Regex(".*[0-9]")) } >= 5 && lines.values.take(3).any { ws -> BookCompiler.fold(ws.joinToString(" ") { it.text }).startsWith("icindekiler") }) return words
+        if (lines.values.count { ws -> ws.last().text.matches(Regex(".*[0-9]")) } >= 5 && lines.values.take(3).any { ws -> BookCompiler.fold(ws.joinToString(" ") { it.text }).let { f -> f.startsWith("icindekiler") || BookLang.es && (f == "indice" || f == "contenido" || f == "sumario") } }) return words
         if (lines.values.count { ws -> numberLine.matches(ws.joinToString(" ") { it.text }) } >= 4) return words
         val remove = HashSet<Pair<Int, Int>>()
         for ((key, ws) in lines) {

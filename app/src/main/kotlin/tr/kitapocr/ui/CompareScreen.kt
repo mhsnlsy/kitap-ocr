@@ -67,32 +67,32 @@ fun CompareScreen(c: AppContainer, nav: NavController, pageId: Long) {
                 }
                 list
             }
-        }.onSuccess { rows = it; ranWithRef = reference.isNotBlank() }.onFailure { err = tx("Karşılaştırma hatası: ${it.message}", "Comparison error: ${it.message}") }
+        }.onSuccess { rows = it; ranWithRef = reference.isNotBlank() }.onFailure { err = tx("Karşılaştırma hatası: ${it.message}", "Comparison error: ${it.message}", "Error al comparar: ${it.message}") }
         busy = false
         c.runner.releaseEngines()
     }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text(tx("Motor karşılaştırma", "Engine comparison")) }, navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tx("Geri", "Back")) } })
+        TopAppBar(title = { Text(tx("Motor karşılaştırma", "Engine comparison", "Comparación de motores")) }, navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tx("Geri", "Back", "Atrás")) } })
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(tx("CER / WER ve Türkçe karakter hatası yalnızca doğru metni (referans) aşağıya yapıştırırsanız hesaplanır. Referans yoksa hiçbir doğruluk değeri uydurulmaz; yalnızca süre, kelime sayısı ve motorun kendi güveni gösterilir.", "CER / WER and Turkish-letter errors are calculated only if you paste the correct text (reference) below. Without it no accuracy value is shown; only time, word count and the engine's own confidence."),
+            Text(tx("CER / WER ve Türkçe karakter hatası yalnızca doğru metni (referans) aşağıya yapıştırırsanız hesaplanır. Referans yoksa hiçbir doğruluk değeri uydurulmaz; yalnızca süre, kelime sayısı ve motorun kendi güveni gösterilir.", "CER / WER and Turkish-letter errors are calculated only if you paste the correct text (reference) below. Without it no accuracy value is shown; only time, word count and the engine's own confidence.", "El CER, el WER y los errores en letras turcas solo se calculan si pegas abajo el texto correcto (referencia). Sin él no se muestra la precisión; solo el tiempo, el número de palabras y la confianza del propio motor."),
                 style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(reference, { reference = it }, Modifier.fillMaxWidth().height(160.dp), label = { Text(tx("Referans (doğru) metin — isteğe bağlı", "Reference (correct) text — optional")) })
-            Button({ run() }, Modifier.fillMaxWidth(), enabled = !busy) { Text(if (busy) tx("Çalışıyor…", "Working…") else tx("Üç yöntemi bu sayfada çalıştır", "Run all three on this page")) }
+            OutlinedTextField(reference, { reference = it }, Modifier.fillMaxWidth().height(160.dp), label = { Text(tx("Referans (doğru) metin — isteğe bağlı", "Reference (correct) text — optional", "Texto de referencia (correcto), opcional")) })
+            Button({ run() }, Modifier.fillMaxWidth(), enabled = !busy) { Text(if (busy) tx("Çalışıyor…", "Working…", "Trabajando…") else tx("Üç yöntemi bu sayfada çalıştır", "Run all three on this page", "Probar los tres en esta página")) }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             rows.forEach { r ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text(r.name, style = MaterialTheme.typography.titleSmall)
-                    Text(tx("Süre: ${r.res.durationMs} ms · kelime: ${r.res.words.size} · ort. güven: %${(r.res.meanConfidence * 100).toInt()} (motorun kendi tahmini)", "Time: ${r.res.durationMs} ms · words: ${r.res.words.size} · avg. confidence: ${(r.res.meanConfidence * 100).toInt()}% (the engine's own estimate)"))
-                    if (r.m != null) Text(tx("CER %${"%.2f".format(r.m.cer * 100)} · WER %${"%.2f".format(r.m.wer * 100)} · Türkçe karakter hatası ${r.m.turkishCharErrors}/${r.m.turkishCharsInRef}", "CER ${"%.2f".format(r.m.cer * 100)}% · WER ${"%.2f".format(r.m.wer * 100)}% · Turkish-letter errors ${r.m.turkishCharErrors}/${r.m.turkishCharsInRef}"),
+                    Text(tx("Süre: ${r.res.durationMs} ms · kelime: ${r.res.words.size} · ort. güven: %${(r.res.meanConfidence * 100).toInt()} (motorun kendi tahmini)", "Time: ${r.res.durationMs} ms · words: ${r.res.words.size} · avg. confidence: ${(r.res.meanConfidence * 100).toInt()}% (the engine's own estimate)", "Tiempo: ${r.res.durationMs} ms · palabras: ${r.res.words.size} · confianza media: ${(r.res.meanConfidence * 100).toInt()} % (estimación del propio motor)"))
+                    if (r.m != null) Text(tx("CER %${"%.2f".format(r.m.cer * 100)} · WER %${"%.2f".format(r.m.wer * 100)} · Türkçe karakter hatası ${r.m.turkishCharErrors}/${r.m.turkishCharsInRef}", "CER ${"%.2f".format(r.m.cer * 100)}% · WER ${"%.2f".format(r.m.wer * 100)}% · Turkish-letter errors ${r.m.turkishCharErrors}/${r.m.turkishCharsInRef}", "CER ${"%.2f".format(r.m.cer * 100)} % · WER ${"%.2f".format(r.m.wer * 100)} % · errores en letras turcas ${r.m.turkishCharErrors}/${r.m.turkishCharsInRef}"),
                         color = MaterialTheme.colorScheme.primary)
-                    else if (ranWithRef.not()) Text(tx("CER/WER: referans verilmedi", "CER/WER: no reference given"), style = MaterialTheme.typography.bodySmall)
+                    else if (ranWithRef.not()) Text(tx("CER/WER: referans verilmedi", "CER/WER: no reference given", "CER/WER: sin texto de referencia"), style = MaterialTheme.typography.bodySmall)
                     Text(r.res.text.take(400) + if (r.res.text.length > 400) "…" else "", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            if (rows.isNotEmpty()) Text(tx("Bu tek sayfalık ölçümdür; genel bir motor üstünlüğü göstermez. Kıyaslama sayfa türüne göre değişir.", "This is one page only and does not show which engine is better overall. Results vary with the type of page."), style = MaterialTheme.typography.bodySmall)
+            if (rows.isNotEmpty()) Text(tx("Bu tek sayfalık ölçümdür; genel bir motor üstünlüğü göstermez. Kıyaslama sayfa türüne göre değişir.", "This is one page only and does not show which engine is better overall. Results vary with the type of page.", "Es una sola página y no demuestra qué motor es mejor en general. El resultado varía según el tipo de página."), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

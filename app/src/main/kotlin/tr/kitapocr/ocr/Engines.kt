@@ -35,10 +35,10 @@ class ModelStore(private val ctx: Context) {
     }
 
     fun report(): List<Pair<String, Long>> = listOf(
-        tx("PaddleOCR tespit modeli (PP-OCRv6 det)", "PaddleOCR detection model (PP-OCRv6 det)") to paddleDet.length(),
-        tx("PaddleOCR tanıma modeli (PP-OCRv6 rec, çok dilli, Türkçe dahil)", "PaddleOCR recognition model (PP-OCRv6 rec, multilingual)") to paddleRec.length(),
+        tx("PaddleOCR tespit modeli (PP-OCRv6 det)", "PaddleOCR detection model (PP-OCRv6 det)", "Modelo de detección PaddleOCR (PP-OCRv6 det)") to paddleDet.length(),
+        tx("PaddleOCR tanıma modeli (PP-OCRv6 rec, çok dilli, Türkçe dahil)", "PaddleOCR recognition model (PP-OCRv6 rec, multilingual)", "Modelo de reconocimiento PaddleOCR (PP-OCRv6 rec, multilingüe)") to paddleRec.length(),
     ) + LANGS.flatMap { l -> listOf(true, false).map { b -> "Tesseract $l.traineddata (${tessDir(b).name})" to File(tessDir(b), "$l.traineddata").length() } }
-    private val LANGS get() = listOf("tur", "eng")
+    private val LANGS get() = listOf("tur", "eng", "spa")
 
     fun reset() { dir.deleteRecursively(); dir.mkdirs(); ensure() }
 }
@@ -51,7 +51,7 @@ object BitmapIo {
         var sample = 1
         while (maxOf(o.outWidth, o.outHeight) / sample > maxSide * 1.5) sample *= 2
         val opt = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        var bmp = BitmapFactory.decodeFile(path, opt) ?: error(tx("Görüntü okunamadı: $path", "Could not read the image: $path"))
+        var bmp = BitmapFactory.decodeFile(path, opt) ?: error(tx("Görüntü okunamadı: $path", "Could not read the image: $path", "No se pudo leer la imagen: $path"))
         val m = maxOf(bmp.width, bmp.height)
         if (m > maxSide) {
             val k = maxSide.toFloat() / m
@@ -89,7 +89,7 @@ object BitmapIo {
 
 class TesseractEngine(dataDir: String, lang: String) : AutoCloseable {
     private val handle: Long = TessNative.create(dataDir, lang)
-    init { require(handle != 0L) { tx("Tesseract başlatılamadı ($lang.traineddata yüklenemedi)", "Could not start Tesseract ($lang.traineddata)") } }
+    init { require(handle != 0L) { tx("Tesseract başlatılamadı ($lang.traineddata yüklenemedi)", "Could not start Tesseract ($lang.traineddata)", "No se pudo iniciar Tesseract ($lang.traineddata)") } }
 
     fun recognize(rgb: RasterImage, gray: GrayImage?): OcrPageResult {
         val t0 = System.nanoTime()

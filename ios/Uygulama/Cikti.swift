@@ -5,7 +5,7 @@ enum Cikti {
     static func sayfalar(_ b: Kitap) -> [Sayfa] { let t = b.sayfalar.filter { $0.tekrar == nil && $0.durum == .tamam }; return t }
     static func dosyaAdi(_ b: Kitap) -> String {
         let a = String(b.ad.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || " ._-".unicodeScalars.contains($0) }.map(Character.init)).trimmingCharacters(in: .whitespaces)
-        return a.isEmpty ? tx("kitap", "book") : a
+        return a.isEmpty ? tx("kitap", "book", "libro") : a
     }
     private static func json(_ b: Kitap, _ s: Sayfa) -> String? { try? String(contentsOf: Depo.ortak.kelimeDosyasi(b.id, s.id), encoding: .utf8) }
 

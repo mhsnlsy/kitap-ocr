@@ -79,7 +79,7 @@ class Repository(private val ctx: Context, private val db: AppDatabase) {
     private fun derivedDir(id: Long) = File(bookDir(id), "derived").also { it.mkdirs() }
 
     suspend fun createBook(title: String, author: String, publisher: String, year: String, lang: String, isbn: String = "", langAuto: Boolean = true, doc: Boolean = false): Long =
-        db.books().insert(BookEntity(title = title.ifBlank { tx("Adsız kitap", "Untitled book") }, author = author, publisher = publisher, year = year, language = if (langAuto) tr.kitapocr.core.Isbn.language(isbn) ?: lang else lang, langAuto = langAuto, isbn = isbn, doc = doc))
+        db.books().insert(BookEntity(title = title.ifBlank { tx("Adsız kitap", "Untitled book", "Libro sin título") }, author = author, publisher = publisher, year = year, language = if (langAuto) tr.kitapocr.core.Isbn.language(isbn) ?: lang else lang, langAuto = langAuto, isbn = isbn, doc = doc))
 
     /** Kapak fotoğrafını sayfa olarak içe aktarır, kitabın ilk sayfası yapar ve kapak olarak işaretler. */
     suspend fun importCover(bookId: Long, uri: Uri): Long? = withContext(Dispatchers.IO) {

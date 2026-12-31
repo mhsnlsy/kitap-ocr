@@ -54,14 +54,14 @@ class AppContainer(private val ctx: Context) {
         var n = 0; var failed = 0
         for ((i, u) in uris.withIndex()) {
             val mime = ctx.contentResolver.getType(u).orEmpty()
-            progress(tx("Aktarılıyor ${i + 1}/${uris.size}", "Importing ${i + 1}/${uris.size}"))
+            progress(tx("Aktarılıyor ${i + 1}/${uris.size}", "Importing ${i + 1}/${uris.size}", "Importando ${i + 1}/${uris.size}"))
             runCatching {
-                if (mime.contains("pdf") || u.path.orEmpty().endsWith(".pdf", true)) n += repo.importPdf(bookId, u) { a, b -> progress(tx("PDF sayfası $a/$b", "PDF page $a/$b")) }
+                if (mime.contains("pdf") || u.path.orEmpty().endsWith(".pdf", true)) n += repo.importPdf(bookId, u) { a, b -> progress(tx("PDF sayfası $a/$b", "PDF page $a/$b", "Página PDF $a/$b")) }
                 else if (repo.importImage(bookId, u) != null) n++ else failed++
             }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; failed++ }
         }
         if (failed > 0) kotlinx.coroutines.withContext(Dispatchers.Main) {
-            android.widget.Toast.makeText(ctx, tx("$failed dosya okunamadığı için eklenemedi.", "$failed file(s) could not be read and were not added."), android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(ctx, tx("$failed dosya okunamadığı için eklenemedi.", "$failed file(s) could not be read and were not added.", "Archivos que no se pudieron leer y no se añadieron: $failed."), android.widget.Toast.LENGTH_LONG).show()
         }
         return n
     }

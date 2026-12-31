@@ -60,14 +60,14 @@ fun CropScreen(c: AppContainer, nav: NavController, pageId: Long) {
     var msg by remember { mutableStateOf<String?>(null) }
     fun auto(b: android.graphics.Bitmap) = scope.launch {
         val q = withContext(Dispatchers.Default) { DocBounds.detect(BitmapIo.toRaster(b)) }
-        if (q == null) msg = tx("Kenarlar bulunamadı; köşeleri parmağınızla taşıyın.", "No edges found; drag the corners with your finger.") else { pts = q.p.copyOf(); msg = null }
+        if (q == null) msg = tx("Kenarlar bulunamadı; köşeleri parmağınızla taşıyın.", "No edges found; drag the corners with your finger.", "No se encontraron los bordes; arrastra las esquinas con el dedo.") else { pts = q.p.copyOf(); msg = null }
     }
     LaunchedEffect(pageId) {
         val p = c.repo.getPage(pageId) ?: return@LaunchedEffect; val b = c.repo.sourceBitmap(p, 1800); bmp = b
         val q = Quad.decode(p.crop); if (q != null) pts = q.p.copyOf() else auto(b)
     }
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
-        Text(msg ?: tx("Köşeleri belgenin köşelerine taşıyın.", "Drag the corners to the corners of the document."), Modifier.padding(16.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        Text(msg ?: tx("Köşeleri belgenin köşelerine taşıyın.", "Drag the corners to the corners of the document.", "Arrastra las esquinas hasta las del documento."), Modifier.padding(16.dp), color = Color.White, style = MaterialTheme.typography.bodyMedium)
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
             bmp?.let { b ->
                 val img = remember(b) { b.asImageBitmap() }
@@ -101,17 +101,17 @@ fun CropScreen(c: AppContainer, nav: NavController, pageId: Long) {
         progress?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DarkOutlined({ bmp?.let { auto(it) } }, Modifier.weight(1f), enabled = progress == null && bmp != null) { Text(tx("Otomatik bul", "Find edges")) }
-                DarkOutlined({ pts = Quad.FULL.p }, Modifier.weight(1f), enabled = progress == null && bmp != null) { Text(tx("Tüm fotoğraf", "Whole photo")) }
+                DarkOutlined({ bmp?.let { auto(it) } }, Modifier.weight(1f), enabled = progress == null && bmp != null) { Text(tx("Otomatik bul", "Find edges", "Buscar bordes")) }
+                DarkOutlined({ pts = Quad.FULL.p }, Modifier.weight(1f), enabled = progress == null && bmp != null) { Text(tx("Tüm fotoğraf", "Whole photo", "Foto entera")) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DarkOutlined({ nav.popBackStack() }, Modifier.weight(1f)) { Text(tx("Vazgeç", "Cancel")) }
+                DarkOutlined({ nav.popBackStack() }, Modifier.weight(1f)) { Text(tx("Vazgeç", "Cancel", "Cancelar")) }
                 Button({ scope.launch {
-                    progress = 0f; msg = tx("Sayfa düzleştirilip okunuyor…", "Straightening and reading the page…")
+                    progress = 0f; msg = tx("Sayfa düzleştirilip okunuyor…", "Straightening and reading the page…", "Enderezando y leyendo la página…")
                     c.repo.setCrop(pageId, if (Quad(pts).distance(Quad.FULL) < .005f) "-" else Quad(pts).encode())
                     val r = c.runner.process(pageId, c.prefs.engine, { progress = it }); c.runner.releaseEngines(); progress = null
-                    if (r.isSuccess) nav.popBackStack() else msg = tx("OCR hatası: ${r.exceptionOrNull()?.message}", "OCR error: ${r.exceptionOrNull()?.message}")
-                } }, Modifier.weight(1f), enabled = progress == null && bmp != null) { Text(tx("Uygula", "Apply")) }
+                    if (r.isSuccess) nav.popBackStack() else msg = tx("OCR hatası: ${r.exceptionOrNull()?.message}", "OCR error: ${r.exceptionOrNull()?.message}", "Error de OCR: ${r.exceptionOrNull()?.message}")
+                } }, Modifier.weight(1f), enabled = progress == null && bmp != null) { Text(tx("Uygula", "Apply", "Aplicar")) }
             }
         }
     }

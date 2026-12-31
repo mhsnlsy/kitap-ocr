@@ -141,7 +141,7 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
     var countdown by remember { mutableIntStateOf(0) }
     var shots by remember { mutableIntStateOf(0) }
     var skipped by remember { mutableIntStateOf(0) }
-    var status by remember { mutableStateOf(tx("Kitabı kameranın altına yerleştirin. İsterseniz önce arka kapaktaki barkodu gösterin.", "Place the book under the camera. You can show the barcode on the back cover first.")) }
+    var status by remember { mutableStateOf(tx("Kitabı kameranın altına yerleştirin. İsterseniz önce arka kapaktaki barkodu gösterin.", "Place the book under the camera. You can show the barcode on the back cover first.", "Pon el libro bajo la cámara. Puedes mostrar primero el código de barras de la contraportada.")) }
     var barcodeMode by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var live by remember { mutableStateOf(true) }
@@ -191,14 +191,14 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
         scope.launch {
             beep()
             barcodeMode = false
-            status = tx("ISBN okundu: $code — kitap bilgisi aranıyor…", "ISBN read: $code — looking up the book…")
+            status = tx("ISBN okundu: $code — kitap bilgisi aranıyor…", "ISBN read: $code — looking up the book…", "ISBN leído: $code; buscando el libro…")
             var b = c.repo.getBook(bookId) ?: return@launch
             b = b.copy(isbn = code); c.repo.updateBook(b)
             val info = Lookup.fetch(code)
             if (info != null) {
                 c.repo.updateBook((c.repo.getBook(bookId) ?: b).fillFrom(info))
-                status = tx("ISBN $code — \"${info.title}\" bilgisi getirildi.", "ISBN $code — found \"${info.title}\".")
-            } else status = tx("ISBN $code kaydedildi. Kitap bilgisi bulunamadı (internet yok olabilir); Künye'den elle girebilirsiniz.", "ISBN $code saved. No details found (you may be offline); you can type them in Book details.")
+                status = tx("ISBN $code — \"${info.title}\" bilgisi getirildi.", "ISBN $code — found \"${info.title}\".", "ISBN $code: se encontró “${info.title}”.")
+            } else status = tx("ISBN $code kaydedildi. Kitap bilgisi bulunamadı (internet yok olabilir); Künye'den elle girebilirsiniz.", "ISBN $code saved. No details found (you may be offline); you can type them in Book details.", "ISBN $code guardado. No se encontraron datos (puede que no haya conexión); puedes escribirlos en los datos del libro.")
         }
     }
 
@@ -250,7 +250,7 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
             camera = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, analysis)
             imageCapture = capture
         } catch (e: Throwable) {
-            status = tx("Kamera açılamadı: ${e.message}", "Could not open the camera: ${e.message}")
+            status = tx("Kamera açılamadı: ${e.message}", "Could not open the camera: ${e.message}", "No se pudo abrir la cámara: ${e.message}")
         }
     }
 
@@ -264,7 +264,7 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
             suspendCancellableCoroutine<Boolean> { cont ->
                 ic.takePicture(ImageCapture.OutputFileOptions.Builder(f).build(), ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageSavedCallback {
                     override fun onImageSaved(output: ImageCapture.OutputFileResults) { if (cont.isActive) cont.resume(true) else CacheGuard.done(ctx, f) }
-                    override fun onError(exception: ImageCaptureException) { status = tx("Çekim hatası: ${exception.message}", "Capture error: ${exception.message}"); if (cont.isActive) cont.resume(false) }
+                    override fun onError(exception: ImageCaptureException) { status = tx("Çekim hatası: ${exception.message}", "Capture error: ${exception.message}", "Error al capturar: ${exception.message}"); if (cont.isActive) cont.resume(false) }
                 })
             }
         } catch (e: kotlinx.coroutines.CancellationException) { CacheGuard.done(ctx, f); throw e }
@@ -295,10 +295,10 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true; false } finally { CacheGuard.done(ctx, f) }
         withContext(Dispatchers.IO) { CacheGuard.trim(ctx) }
         when {
-            failed -> { status = tx("Fotoğraf kaydedilemedi (depolama dolu olabilir).", "Could not save the photo (storage may be full)."); return false }
-            dup -> { skipped++; status = tx("Aynı sayfa, atlandı.", "Same page, skipped.") }
-            asCover -> status = tx("Kapak eklendi.", "Cover added.")
-            else -> { shots++; status = tx("Sayfa $shots çekildi — sayfayı çevirin.", "Page $shots captured — turn the page.") }
+            failed -> { status = tx("Fotoğraf kaydedilemedi (depolama dolu olabilir).", "Could not save the photo (storage may be full).", "No se pudo guardar la foto (puede que no quede espacio)."); return false }
+            dup -> { skipped++; status = tx("Aynı sayfa, atlandı.", "Same page, skipped.", "Misma página, se omite.") }
+            asCover -> status = tx("Kapak eklendi.", "Cover added.", "Portada añadida.")
+            else -> { shots++; status = tx("Sayfa $shots çekildi — sayfayı çevirin.", "Page $shots captured — turn the page.", "Página $shots capturada: pasa la página.") }
         }
         if (!dup && autoOcr && !live) c.startOcr(bookId)
         return true
@@ -313,17 +313,17 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
         var first = true
         try {
             while (isActive) {
-                status = when { doc -> tx("Belgeyi çerçeveye alıp sabit tutun — kenarları bulunca kendisi çeker.", "Put the document in view and hold still — it captures once the edges are found."); retake != null -> tx("Aynı sayfa yeniden taranacak; sabit tutun.", "This page will be scanned again; hold still."); first -> tx("Sayfayı kameraya hizalayıp sabit tutun — otomatik taranacak.", "Line up the page and hold still — it scans automatically."); else -> tx("Sayfayı çevirin; sabitlenince taranacak. Algılamazsa \"Şimdi çek\"e basın.", "Turn the page; it scans once still. If nothing happens, tap \"Capture now\".") }
+                status = when { doc -> tx("Belgeyi çerçeveye alıp sabit tutun — kenarları bulunca kendisi çeker.", "Put the document in view and hold still — it captures once the edges are found.", "Encuadra el documento y no muevas el teléfono: se captura al encontrar los bordes."); retake != null -> tx("Aynı sayfa yeniden taranacak; sabit tutun.", "This page will be scanned again; hold still.", "Esta página se escaneará de nuevo; no muevas el teléfono."); first -> tx("Sayfayı kameraya hizalayıp sabit tutun — otomatik taranacak.", "Line up the page and hold still — it scans automatically.", "Encuadra la página y no muevas el teléfono: se escanea sola."); else -> tx("Sayfayı çevirin; sabitlenince taranacak. Algılamazsa \"Şimdi çek\"e basın.", "Turn the page; it scans once still. If nothing happens, tap \"Capture now\".", "Pasa la página; se escanea al quedar quieta. Si no ocurre nada, toca “Capturar ahora”.") }
                 while (isActive && !(imageCapture != null && (ready.get() || forceShot.get()))) delay(100)
                 val atShot = curThumb[0]; hunting.set(false); edges = null
-                status = tx("Çekiliyor…", "Capturing…")
+                status = tx("Çekiliyor…", "Capturing…", "Capturando…")
                 val f = capture()
                 if (f == null) { delay(700); arm(null); continue }
                 val pid = try { withContext(Dispatchers.IO) { c.repo.importImage(bookId, android.net.Uri.fromFile(f)) } } finally { CacheGuard.done(ctx, f) }
-                if (pid == null) { status = tx("Fotoğraf kaydedilemedi (depolama dolu olabilir).", "Could not save the photo (storage may be full)."); delay(1500); arm(null); continue }
+                if (pid == null) { status = tx("Fotoğraf kaydedilemedi (depolama dolu olabilir).", "Could not save the photo (storage may be full).", "No se pudo guardar la foto (puede que no quede espacio)."); delay(1500); arm(null); continue }
                 retake?.let { c.repo.replacePage(it, pid) }; retake = null; first = false
                 liveWords = emptyList(); liveDone = false; liveProgress = 0f
-                status = tx("Taranıyor… (her sayfa bir kez)", "Scanning… (each page once)")
+                status = tx("Taranıyor… (her sayfa bir kez)", "Scanning… (each page once)", "Escaneando… (cada página una vez)")
                 val result = c.runner.process(pid, c.prefs.engine, { liveProgress = it }, { w -> liveWords = w },
                     onReady = { pg -> liveBmp = runCatching { BitmapIo.decodeSampled(pg.imagePath, 1400) }.getOrNull() })
                 var done = result.getOrNull()
@@ -335,7 +335,7 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                 if (done != null) liveWords = parseWords(done.ocrJson)
                 val leftDone = done
                 if (pair != null) {
-                    ids += pair.id; status = tx("Sağ sayfa taranıyor…", "Scanning the right page…"); liveProgress = 0f
+                    ids += pair.id; status = tx("Sağ sayfa taranıyor…", "Scanning the right page…", "Escaneando la página derecha…"); liveProgress = 0f
                     val lb = liveBmp; val lw = liveWords; var k = 1f
                     fun rightWords(w: List<tr.kitapocr.core.WordBox>) = w.map { it.copy(x = k + it.x * (1 - k), w = it.w * (1 - k)) }
                     fun leftWords() = lw.map { it.copy(x = it.x * k, w = it.w * k) }
@@ -362,14 +362,14 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
                 if (gap != null) liveNeedsRetry = true
                 val tail = done?.ocrText.orEmpty().trimEnd()
                 status = when {
-                    done == null -> tx("OCR hatası: ${result.exceptionOrNull()?.message}. Tekrar tarayın ya da devam edin; sayfanın fotoğrafı saklandı.", "OCR error: ${result.exceptionOrNull()?.message}. Scan again or continue; the photo was kept.")
+                    done == null -> tx("OCR hatası: ${result.exceptionOrNull()?.message}. Tekrar tarayın ya da devam edin; sayfanın fotoğrafı saklandı.", "OCR error: ${result.exceptionOrNull()?.message}. Scan again or continue; the photo was kept.", "Error de OCR: ${result.exceptionOrNull()?.message}. Escanea de nuevo o continúa; la foto se conservó.")
                     warn != null -> warn
-                    pairFailed -> tx("Sağ sayfa okunamadı; tekrar tarayın ya da devam edin.", "The right page could not be read; scan again or continue.")
-                    liveDup -> tx("Bu sayfa daha önce taranmış görünüyor; dışa aktarılmayacak.", "This page seems to be scanned already; it will not be exported.")
-                    liveWords.isEmpty() -> tx("Bu sayfada yazı bulunamadı.", "No text found on this page.")
-                    liveLowCount > 0 -> (if (pair != null) tx("Çift sayfa: ", "Two pages: ") else "") + tx("${liveWords.size} kelime okundu, $liveLowCount tanesi (turuncu) düşük güvenli.", "${liveWords.size} words read, $liveLowCount (orange) low confidence.")
-                    else -> (if (pair != null) tx("Çift sayfa: ", "Two pages: ") else "") + tx("${liveWords.size} kelime okundu, düşük güvenli kelime yok.", "${liveWords.size} words read, none with low confidence.")
-                } + (gap?.let { "\n⚠ " + gapText(it) } ?: "") + if (tail.isNotEmpty() && tail.last() in "-\u2010\u2011\u2013\u00AD") tx(" Son sözcük bölünmüş; sonraki sayfayla birleştirilecek.", " The last word is split; it will be joined with the next page.") else ""
+                    pairFailed -> tx("Sağ sayfa okunamadı; tekrar tarayın ya da devam edin.", "The right page could not be read; scan again or continue.", "No se pudo leer la página derecha; escanea de nuevo o continúa.")
+                    liveDup -> tx("Bu sayfa daha önce taranmış görünüyor; dışa aktarılmayacak.", "This page seems to be scanned already; it will not be exported.", "Parece que esta página ya está escaneada; no se exportará.")
+                    liveWords.isEmpty() -> tx("Bu sayfada yazı bulunamadı.", "No text found on this page.", "No se encontró texto en esta página.")
+                    liveLowCount > 0 -> (if (pair != null) tx("Çift sayfa: ", "Two pages: ", "Dos páginas: ") else "") + tx("${liveWords.size} kelime okundu, $liveLowCount tanesi (turuncu) düşük güvenli.", "${liveWords.size} words read, $liveLowCount (orange) low confidence.", "${liveWords.size} palabras leídas, $liveLowCount (naranja) con poca confianza.")
+                    else -> (if (pair != null) tx("Çift sayfa: ", "Two pages: ", "Dos páginas: ") else "") + tx("${liveWords.size} kelime okundu, düşük güvenli kelime yok.", "${liveWords.size} words read, none with low confidence.", "${liveWords.size} palabras leídas, ninguna con poca confianza.")
+                } + (gap?.let { "\n⚠ " + gapText(it) } ?: "") + if (tail.isNotEmpty() && tail.last() in "-\u2010\u2011\u2013\u00AD") tx(" Son sözcük bölünmüş; sonraki sayfayla birleştirilecek.", " The last word is split; it will be joined with the next page.", " La última palabra está cortada; se unirá con la página siguiente.") else ""
                 liveAction.tryReceive()
                 liveDone = true
                 beep(); delay(180); beep()
@@ -412,15 +412,15 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
     // Önizleme ile düğmeler ayrı alanlarda: sayfanın hiçbir yeri panelin altında kalmaz
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DarkOutlined({ finish() }) { Text(tx("Bitir", "Finish")) }
-            FilledTonalButton({ torch = !torch }) { Text(if (torch) tx("Işık: açık", "Light: on") else tx("Işık: kapalı", "Light: off")) }
-            if (!doc) FilledTonalButton({ options = !options }) { Text(if (options) tx("Gizle", "Hide") else tx("Seçenekler", "Options")) }
+            DarkOutlined({ finish() }) { Text(tx("Bitir", "Finish", "Terminar")) }
+            FilledTonalButton({ torch = !torch }) { Text(if (torch) tx("Işık: açık", "Light: on", "Luz: sí") else tx("Işık: kapalı", "Light: off", "Luz: no")) }
+            if (!doc) FilledTonalButton({ options = !options }) { Text(if (options) tx("Gizle", "Hide", "Ocultar") else tx("Seçenekler", "Options", "Opciones")) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             AndroidView({ previewView }, Modifier.fillMaxSize())
             if (!granted) Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(tx("Tarama için kamera izni gerekiyor.", "Camera permission is needed for scanning."), color = Color.White)
-                Button({ perm.launch(Manifest.permission.CAMERA) }, Modifier.padding(top = 12.dp)) { Text(tx("Kamera izni ver", "Allow camera")) }
+                Text(tx("Tarama için kamera izni gerekiyor.", "Camera permission is needed for scanning.", "Para escanear hace falta permiso para usar la cámara."), color = Color.White)
+                Button({ perm.launch(Manifest.permission.CAMERA) }, Modifier.padding(top = 12.dp)) { Text(tx("Kamera izni ver", "Allow camera", "Permitir la cámara")) }
             }
             if (doc && liveBmp == null) edges?.let { q -> Canvas(Modifier.fillMaxSize()) {
                 val h = minOf(size.height, size.width / edgeAspect); val w = h * edgeAspect; val ox = (size.width - w) / 2; val oy = (size.height - h) / 2
@@ -449,36 +449,36 @@ fun ScanScreen(c: AppContainer, nav: NavController, bookId: Long) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (liveBmp != null && !liveDone) LinearProgressIndicator(progress = { liveProgress }, Modifier.fillMaxWidth())
             Text(status, color = when { !liveDone -> Color.White; liveNeedsRetry || liveDup -> Color(0xFFFF7043); else -> Color(0xFF00E676) }, style = MaterialTheme.typography.bodyMedium)
-            Text(tx("${book?.title.orEmpty()} · bu oturumda $shots · kitapta ${stat?.total ?: 0} · OCR tamam ${stat?.done ?: 0}", "${book?.title.orEmpty()} · this session $shots · in book ${stat?.total ?: 0} · read ${stat?.done ?: 0}") + if (skipped > 0) tx(" · atlanan $skipped", " · skipped $skipped") else "",
+            Text(tx("${book?.title.orEmpty()} · bu oturumda $shots · kitapta ${stat?.total ?: 0} · OCR tamam ${stat?.done ?: 0}", "${book?.title.orEmpty()} · this session $shots · in book ${stat?.total ?: 0} · read ${stat?.done ?: 0}", "${book?.title.orEmpty()} · esta sesión: $shots · en el libro: ${stat?.total ?: 0} · leídas: ${stat?.done ?: 0}") + if (skipped > 0) tx(" · atlanan $skipped", " · skipped $skipped", " · omitidas: $skipped") else "",
                 color = Color(0xFFB0BEC5), style = MaterialTheme.typography.bodySmall, maxLines = 1)
             if (options) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Switch(live, { live = it }); Text(tx("  Canlı OCR (kapalıysa süreli çekim)", "  Live reading (off: timed capture)"), color = Color.White) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Switch(live, { live = it }); Text(tx("  Canlı OCR (kapalıysa süreli çekim)", "  Live reading (off: timed capture)", "  Lectura en vivo (no: captura por tiempo)"), color = Color.White) }
                 if (!live) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        listOf(3, 4, 5, 6, 8, 10).forEach { n -> FilterChip(interval == n, { interval = n }, label = { Text(tx("$n sn", "$n s")) }) }
+                        listOf(3, 4, 5, 6, 8, 10).forEach { n -> FilterChip(interval == n, { interval = n }, label = { Text(tx("$n sn", "$n s", "$n s")) }) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(skipDup, { skipDup = it }); Text(tx("  Aynı kareyi atla", "  Skip identical frames"), color = Color.White)
-                        Switch(autoOcr, { autoOcr = it }, Modifier.padding(start = 16.dp)); Text(tx("  Arkada OCR", "  Read in background"), color = Color.White)
+                        Switch(skipDup, { skipDup = it }); Text(tx("  Aynı kareyi atla", "  Skip identical frames", "  Omitir imágenes idénticas"), color = Color.White)
+                        Switch(autoOcr, { autoOcr = it }, Modifier.padding(start = 16.dp)); Text(tx("  Arkada OCR", "  Read in background", "  Leer en segundo plano"), color = Color.White)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton({ oneShot(true) }, Modifier.weight(1f), enabled = granted && imageCapture != null && !busy && !running) { Text(tx("Kapak çek", "Capture cover")) }
-                    FilledTonalButton({ lastIsbn[0] = null; barcodeMode = true; running = false; status = tx("Barkodu kameraya gösterin…", "Show the barcode to the camera…") }, Modifier.weight(1f), enabled = granted) { Text(tx("Barkod", "Barcode")) }
-                    FilledTonalButton({ rotIdx = ((rotIdx ?: ROTATIONS.indexOf(previewView.display?.rotation ?: Surface.ROTATION_0).coerceAtLeast(0)) + 1) % 4 }, Modifier.weight(1f), enabled = !running) { Text(tx("Yön", "Rotate")) }
+                    FilledTonalButton({ oneShot(true) }, Modifier.weight(1f), enabled = granted && imageCapture != null && !busy && !running) { Text(tx("Kapak çek", "Capture cover", "Capturar portada")) }
+                    FilledTonalButton({ lastIsbn[0] = null; barcodeMode = true; running = false; status = tx("Barkodu kameraya gösterin…", "Show the barcode to the camera…", "Muestra el código de barras a la cámara…") }, Modifier.weight(1f), enabled = granted) { Text(tx("Barkod", "Barcode", "Código de barras")) }
+                    FilledTonalButton({ rotIdx = ((rotIdx ?: ROTATIONS.indexOf(previewView.display?.rotation ?: Surface.ROTATION_0).coerceAtLeast(0)) + 1) % 4 }, Modifier.weight(1f), enabled = !running) { Text(tx("Yön", "Rotate", "Girar")) }
                 }
             }
             if (liveDone) {
-                if (liveDup) DarkOutlined({ liveAction.trySend(3) }, Modifier.fillMaxWidth()) { Text(tx("Tekrar değil, dahil et", "Not a duplicate, include")) }
+                if (liveDup) DarkOutlined({ liveAction.trySend(3) }, Modifier.fillMaxWidth()) { Text(tx("Tekrar değil, dahil et", "Not a duplicate, include", "No es un duplicado, incluir")) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DarkOutlined({ liveAction.trySend(2) }, Modifier.weight(1f)) { Text(tx("Tekrar tara", "Scan again")) }
-                    Button({ liveAction.trySend(1) }, Modifier.weight(1f)) { Text(if (doc) tx("Bitti", "Done") else tx("Devam et", "Continue")) }
+                    DarkOutlined({ liveAction.trySend(2) }, Modifier.weight(1f)) { Text(tx("Tekrar tara", "Scan again", "Escanear de nuevo")) }
+                    Button({ liveAction.trySend(1) }, Modifier.weight(1f)) { Text(if (doc) tx("Bitti", "Done", "Listo") else tx("Devam et", "Continue", "Continuar")) }
                 }
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!doc) Button({ running = !running; if (running) barcodeMode = false }, Modifier.weight(1f), enabled = granted && imageCapture != null) {
-                    Text(if (running) tx("Duraklat", "Pause") else if (live) tx("Taramayı başlat", "Start scanning") else tx("Süreli çekimi başlat", "Start timed capture"))
+                    Text(if (running) tx("Duraklat", "Pause", "Pausar") else if (live) tx("Taramayı başlat", "Start scanning", "Empezar a escanear") else tx("Süreli çekimi başlat", "Start timed capture", "Empezar la captura por tiempo"))
                 }
-                if (running || !live) FilledTonalButton({ if (live) forceShot.set(true) else oneShot(false) }, if (doc) Modifier.weight(1f) else Modifier, enabled = granted && imageCapture != null && !busy && liveBmp == null) { Text(tx("Şimdi çek", "Capture now")) }
+                if (running || !live) FilledTonalButton({ if (live) forceShot.set(true) else oneShot(false) }, if (doc) Modifier.weight(1f) else Modifier, enabled = granted && imageCapture != null && !busy && liveBmp == null) { Text(tx("Şimdi çek", "Capture now", "Capturar ahora")) }
             }
         }
     }

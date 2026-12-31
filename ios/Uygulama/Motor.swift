@@ -28,14 +28,14 @@ final class Motor: ObservableObject {
     private var arka = UIBackgroundTaskIdentifier.invalid
 
     enum Hata: LocalizedError { case model, goruntu, silindi
-        var errorDescription: String? { switch self { case .model: return tx("OCR modelleri açılamadı", "Could not open the OCR models"); case .goruntu: return tx("Fotoğraf okunamadı", "Could not read the photo"); case .silindi: return tx("Sayfa silinmiş", "The page was deleted") } } }
+        var errorDescription: String? { switch self { case .model: return tx("OCR modelleri açılamadı", "Could not open the OCR models", "No se pudieron abrir los modelos de OCR"); case .goruntu: return tx("Fotoğraf okunamadı", "Could not read the photo", "No se pudo leer la foto"); case .silindi: return tx("Sayfa silinmiş", "The page was deleted", "Se eliminó la página") } } }
 
     func motor() throws -> IosEngine {
         if let c = cekirdek { return c }
         let k = Bundle.main.bundleURL.appendingPathComponent("Modeller")
         IosCore.shared.lexiconDir = k.path
         guard let o = OrtNet(det: k.appendingPathComponent("paddle_det.onnx").path, rec: k.appendingPathComponent("paddle_rec.onnx").path, threads: Int32(max(2, min(4, ProcessInfo.processInfo.activeProcessorCount / 2)))) else { throw Hata.model }
-        let t = TessKoprusu(k.appendingPathComponent("tessdata").path); guard t.hazirla(Dil.turkce ? "tur" : "eng") else { throw Hata.model }
+        let t = TessKoprusu(k.appendingPathComponent("tessdata").path); guard t.hazirla(tx("tur", "eng", "spa")) else { throw Hata.model }
         let c = IosEngine(net: AgKoprusu(o), tess: t); cekirdek = c; return c
     }
 
@@ -95,7 +95,7 @@ final class Motor: ObservableObject {
                             try? v.write(to: depo.dosya(k, ad), options: .atomic)
                             let eski = depo.sayfa(k, id)?.gorsel
                             depo.degistir(k, id) {
-                                $0.gorsel = ad; $0.en = Int(r.width); $0.boy = Int(r.height); $0.uyari = h.notes[i].isEmpty ? nil : h.notes[i] == "kenar" ? tx("Belgenin kenarları bulunamadı, fotoğrafın tamamı kullanıldı. Köşeleri \"Kenarları düzelt\" ile ayarlayabilirsiniz.", "The edges of the document were not found, so the whole photo was used. You can set the corners with \"Adjust edges\".") : tx("Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin.", "A finger covers part of the text, which cannot be read. Capture this page again.")
+                                $0.gorsel = ad; $0.en = Int(r.width); $0.boy = Int(r.height); $0.uyari = h.notes[i].isEmpty ? nil : h.notes[i] == "kenar" ? tx("Belgenin kenarları bulunamadı, fotoğrafın tamamı kullanıldı. Köşeleri \"Kenarları düzelt\" ile ayarlayabilirsiniz.", "The edges of the document were not found, so the whole photo was used. You can set the corners with \"Adjust edges\".", "No se encontraron los bordes del documento, así que se usó la foto entera. Puedes fijar las esquinas con “Ajustar bordes”.") : tx("Parmak yazının bir kısmını kapatıyor; o kısım okunamaz. Sayfayı yeniden çekin.", "A finger covers part of the text, which cannot be read. Capture this page again.", "Un dedo tapa parte del texto, que no se puede leer. Vuelve a capturar esta página.")
                                 if veriler.count == 2 { let y = "yari_\(id).jpg"; try? yarilar[i].write(to: depo.dosya(k, y), options: .atomic); $0.yari = y; $0.ceyrek = 0; $0.elleDondu = true }
                                 else { if let c = h.crop { $0.kirpma = c }; $0.ceyrek = (s.ceyrek + Int(h.quarters)) % 4; if h.quarters != 0 { $0.elleDondu = true } }
                             }
@@ -118,7 +118,7 @@ final class Motor: ObservableObject {
                             guard depo.sayfa(k, id) != nil else { return }
                             try? js.data(using: .utf8)?.write(to: depo.kelimeDosyasi(k, id), options: .atomic)
                             depo.degistir(k, id) { $0.durum = .tamam; $0.metin = sonuc.text; $0.dil = okunan; $0.basili = { $0 > 0 ? $0 : nil }(Int(IosCore.shared.printed(r: sonuc))); $0.kelime = q.count; $0.dusuk = q.filter { $0.guven < Ayarlar.dusukGuven }.count
-                                if $0.uyari == nil, IosCore.shared.shaky(r: sonuc) { $0.uyari = tx("Fotoğraf titrek ya da çok bulanık; birçok sözcük yanlış okunmuş olabilir. Sayfayı yeniden çekin.", "The photo is shaky or too blurry; many words may be wrong. Capture this page again.") } }
+                                if $0.uyari == nil, IosCore.shared.shaky(r: sonuc) { $0.uyari = tx("Fotoğraf titrek ya da çok bulanık; birçok sözcük yanlış okunmuş olabilir. Sayfayı yeniden çekin.", "The photo is shaky or too blurry; many words may be wrong. Capture this page again.", "La foto está movida o demasiado borrosa; muchas palabras pueden estar mal. Vuelve a capturar esta página.") } }
                             depo.degistir(k) { $0.diliYenile() }
                             self.tekrarBak(k, id); kelime?(i, q)
                         }

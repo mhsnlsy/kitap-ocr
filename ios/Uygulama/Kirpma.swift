@@ -15,17 +15,17 @@ struct KirpmaGorunumu: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Text(mesaj ?? tx("Köşeleri belgenin köşelerine taşıyın.", "Drag the corners to the corners of the document.")).font(.subheadline).multilineTextAlignment(.center).padding(.top, 14).padding(.horizontal, 16)
+            Text(mesaj ?? tx("Köşeleri belgenin köşelerine taşıyın.", "Drag the corners to the corners of the document.", "Arrastra las esquinas hasta las del documento.")).font(.subheadline).multilineTextAlignment(.center).padding(.top, 14).padding(.horizontal, 16)
             ZStack { if let r = resim { Image(uiImage: r).resizable().aspectRatio(contentMode: .fit).overlay { GeometryReader { g in tutamac(r, g.size) } } } else { ProgressView() } }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
             if let i = ilerleme { ProgressView(value: i).padding(.horizontal, 16) }
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
-                    Button { bul() } label: { Text(tx("Otomatik bul", "Find edges")).frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
-                    Button { k = [0, 0, 1, 0, 1, 1, 0, 1] } label: { Text(tx("Tüm fotoğraf", "Whole photo")).frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
+                    Button { bul() } label: { Text(tx("Otomatik bul", "Find edges", "Buscar bordes")).frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
+                    Button { k = [0, 0, 1, 0, 1, 1, 0, 1] } label: { Text(tx("Tüm fotoğraf", "Whole photo", "Foto entera")).frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
                 }
                 HStack(spacing: 10) {
-                    Button { kapat() } label: { Text(tx("Vazgeç", "Cancel")).frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
-                    Button { uygula() } label: { Text(tx("Uygula", "Apply")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
+                    Button { kapat() } label: { Text(tx("Vazgeç", "Cancel", "Cancelar")).frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
+                    Button { uygula() } label: { Text(tx("Uygula", "Apply", "Aplicar")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
                 }
             }.padding(16).sutun(560).disabled(ilerleme != nil || resim == nil)
         }.background(Color.black.ignoresSafeArea()).foregroundColor(.white).environment(\.colorScheme, .dark).tint(Renk.vurgu).onAppear(perform: yukle)
@@ -74,12 +74,12 @@ struct KirpmaGorunumu: View {
         guard let g = resim?.cgImage else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let c = (try? Motor.ortak.motor()).flatMap { Goruntu.ham(g, $0) }.flatMap { IosCore.shared.edgesOf(img: $0) }
-            DispatchQueue.main.async { if let c = c { k = IosCore.shared.corners(crop: c).map { CGFloat($0.doubleValue) }; mesaj = nil } else { mesaj = tx("Kenarlar bulunamadı; köşeleri parmağınızla taşıyın.", "No edges found; drag the corners with your finger.") } }
+            DispatchQueue.main.async { if let c = c { k = IosCore.shared.corners(crop: c).map { CGFloat($0.doubleValue) }; mesaj = nil } else { mesaj = tx("Kenarlar bulunamadı; köşeleri parmağınızla taşıyın.", "No edges found; drag the corners with your finger.", "No se encontraron los bordes; arrastra las esquinas con el dedo.") } }
         }
     }
     private func uygula() {
         guard let c = IosCore.shared.cropOf(p: k.map { KotlinDouble(value: Double($0)) }) else { return }
-        depo.degistir(kitap, sayfa) { $0.kirpma = c }; ilerleme = 0; mesaj = tx("Sayfa düzleştirilip okunuyor…", "Straightening and reading the page…")
+        depo.degistir(kitap, sayfa) { $0.kirpma = c }; ilerleme = 0; mesaj = tx("Sayfa düzleştirilip okunuyor…", "Straightening and reading the page…", "Enderezando y leyendo la página…")
         Motor.ortak.oku(kitap, sayfa, ilerleme: { ilerleme = $0 }) { r in ilerleme = nil; switch r { case .success: kapat(); case .failure(let e): mesaj = e.localizedDescription } }
     }
 }

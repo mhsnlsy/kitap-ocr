@@ -73,7 +73,29 @@ class OrtakTest {
         fun w(t: String) = WordBox(t, .1f, .1f, .1f, .02f, .9f)
         assertEquals("with It café Istanbul", Consensus.repairAll(listOf(w("wıth"), w("It"), w("café"), w("Istanbul"))).joinToString(" ") { it.text })
     }
+    @Test fun ispanyolca() = BookLang.with("es") {
+        assertEquals("Índice", SectionKind.TOC.label)
+        if (!Lexicon.available) return@with // iPhone çekirdek testinde sözlük dosyası yok
+        for (w in listOf("corazón", "Niños", "HABÍAMOS", "vergüenza", "pingüino", "leyéndolo")) assertTrue(Lexicon.contains(w), w)
+        fun r(vararg t: String) = Consensus.repairAll(t.map { WordBox(it, .1f, .1f, .1f, .02f, .9f) }).joinToString(" ") { it.text }
+        assertEquals("corazón señor vergüenza también está Estambul", r("corazon", "senor", "verguenza", "tambıén", "está", "Estambul"))
+        assertEquals("esta esté ano año", r("esta", "esté", "ano", "año"))   // sözlükte olana dokunulmaz
+        assertEquals("los habitantes del puerto teórico-práctico", Dehyphenate.apply("los habi-\ntantes del puerto teórico-\npráctico"))
+    }
+    @Test fun ispanyolcaKitap() {
+        fun pg(vararg ls: String) = SourcePage(ls.flatMapIndexed { i, l -> l.split(' ').mapIndexed { j, w -> WordBox(w, .1f + j * .08f, .08f + i * .03f, .07f, .02f, .95f, line = i, block = 0) } }, ls.joinToString("\n"), 1200, 1800)
+        val b = BookCompiler.compile(BookMeta("El puerto", "Ana Ruiz", "", "", "es"), listOf(
+            pg("ÍNDICE", "Prólogo 7", "Capítulo primero 9", "Capítulo segundo 21", "Bibliografía 40"),
+            pg("PRÓLOGO", "El autor escribió estas páginas durante el invierno,", "cuando los barcos ya no salían del puerto."),
+            pg("CAPÍTULO PRIMERO", "La ciudad despertó con la niebla y nadie abrió", "las ventanas hasta el mediodía.")))
+        assertEquals(SectionKind.TOC, b.sections.first().kind); val t = b.sections.map { it.title }
+        assertTrue("Prólogo" in t, t.toString()); assertTrue(t.any { it.uppercase().startsWith("CAPÍTULO PRIMERO") }, t.toString())
+    }
     @Test fun dilTanima() {
+        assertEquals("es", BookLang.detect("En el invierno de 1919 la vida diaria del puerto cambió por completo y los pasajeros eran registrados sin explicación por los guardias, pero nadie protestaba."))
+        assertEquals(null, BookLang.detect("No inverno de 1919 a vida diária do porto mudou por completo e os passageiros eram revistados sem explicação pelos guardas, mas ninguém protestava em voz alta."))
+        assertEquals(null, BookLang.detect("Nell'inverno del 1919 la vita quotidiana del porto cambiò completamente e i passeggeri venivano perquisiti con una scusa qualunque dalle guardie, ma nessuno protestava."))
+        assertEquals("es", BookLang.of("spa")); assertEquals("es", BookLang.of("es-MX")); assertEquals("spa", BookLang.tesseract("es")); assertEquals("es", Isbn.language("978-84-376-0494-7"))
         assertEquals("en", BookLang.detect("In the winter of 1919 the daily life of the port changed beyond recognition and passengers were searched without explanation by the guards."))
         assertEquals("tr", BookLang.detect("Limana giren her geminin yükü ayrıntılı olarak kayda geçiriliyordu ve bu kayıtlar daha sonra bir depoda saklandı; ancak çok azı bugüne kadar geldi, çünkü bir yangın çıktı."))
         assertEquals("en", BookLang.detect("Dusner phonology is allowing a word to phonologically consist of monosyllable, disyllable, and the polysyllable up to six syllables. /ki/ [ki] small /snontu/ [snon.tu] person /ripyor/ in law /yaprok/ [jap.rok] forget /embreva/ water /watako/ strong /riveu/ sorry /amrokep/ octopus /apai/ bow"))

@@ -26,7 +26,7 @@ object Lookup {
 
 /** Yalnızca boş (ya da varsayılan) alanları doldurur; kullanıcının yazdıklarını ezmez. */
 fun BookEntity.fillFrom(i: BookInfo) = copy(
-    title = if (title.isBlank() || title in setOf(tx("Adsız kitap", "Untitled book"), tx("Yeni kitap", "New book"))) i.title else title,
+    title = if (title.isBlank() || title in setOf(tx("Adsız kitap", "Untitled book", "Libro sin título"), tx("Yeni kitap", "New book", "Libro nuevo"))) i.title else title,
     author = author.ifBlank { i.author },
     publisher = publisher.ifBlank { i.publisher },
     year = year.ifBlank { i.year },

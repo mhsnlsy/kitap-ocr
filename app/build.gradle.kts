@@ -57,6 +57,10 @@ val fetchModels by tasks.registering {
             File(modelsOut, "tessdata_best/eng.traineddata"), "8280aed0782fe27257a68ea10fe7ef324ca0f8d85bd2fd145d1c2b560bcb66ba")
         download("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata",
             File(modelsOut, "tessdata_fast/eng.traineddata"), "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2")
+        download("https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/spa.traineddata",
+            File(modelsOut, "tessdata_best/spa.traineddata"), "e2c1ffdad8b30f26c45d4017a9183d3a7f9aa69e59918be4f88b126fac99ab2c")
+        download("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/spa.traineddata",
+            File(modelsOut, "tessdata_fast/spa.traineddata"), "6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464")
     }
 }
 

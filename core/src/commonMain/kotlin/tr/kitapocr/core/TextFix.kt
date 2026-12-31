@@ -11,7 +11,7 @@ object Dehyphenate {
     private val endsHyphen = Regex("(?<![\\p{L}\\p{M}])([\\p{L}\\p{M}]{2,})([$HY])[ \\t]*$")
     private val startsWord = Regex("^\\s*$TAIL")
     private val HYPHENATING = setOf("well", "self", "half", "high", "full", "long", "short", "left", "right", "ill", "far", "middle", "present", "old", "hard", "deep")
-    private const val VOWELS = "aeıioöuüâîûAEIİOÖUÜÂÎÛ"
+    private const val VOWELS = "aeıioöuüâîûáéíóúAEIİOÖUÜÂÎÛÁÉÍÓÚ"
 
     /** Bölünmüş iki parçanın nasıl birleşeceğini söyler: bitişik sözcük, gerçek tireli sözcük ya da null (dokunma). */
     fun join(a: String, hyphen: Char, b: String): String? {

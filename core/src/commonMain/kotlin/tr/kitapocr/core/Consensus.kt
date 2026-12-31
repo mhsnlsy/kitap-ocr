@@ -1,24 +1,26 @@
 package tr.kitapocr.core
 
 /**
- * Sözcük listeleri: Türkçe (Tesseract "tur" LSTM listesi, ~430 bin çekimli biçim) ve İngilizce (SCOWL + Tesseract "eng" listesi, ~380 bin).
- * Bellekte yalnızca kullanılan dilin 64 bit özetleri tutulur (~3,5 MB).
+ * Sözcük listeleri: Türkçe (Tesseract "tur" LSTM listesi, ~430 bin çekimli biçim) ve İngilizce (SCOWL + Tesseract "eng" listesi, ~380 bin)
+ * ve İspanyolca (RLA-ES sözlüğünün çekimli biçimleri + Tesseract "spa" listesi, ~690 bin).
+ * Bellekte yalnızca kullanılan dilin 64 bit özetleri tutulur (~3-5,5 MB).
  */
 object Lexicon {
     private fun load(lang: String): LongArray? = runCatching {
         BookLang.with(lang) {
-            val out = LongArray(500_000); var n = 0
+            val out = LongArray(720_000); var n = 0
             if (!forEachLexiconWord(lang) { w -> if (w.isNotEmpty() && n < out.size) out[n++] = h(lower(w)) }) null
             else out.copyOf(n).also { it.sort() }
         }
     }.getOrNull()
     private val tr: LongArray? by lazy { load(BookLang.TR) }
     private val en: LongArray? by lazy { load(BookLang.EN) }
-    private val hashes: LongArray? get() = if (BookLang.en) en else tr
+    private val es: LongArray? by lazy { load(BookLang.ES) }
+    private val hashes: LongArray? get() = if (BookLang.en) en else if (BookLang.es) es else tr
 
     val available: Boolean get() = hashes != null
 
-    fun lower(s: String): String = if (BookLang.en) s.replace("İ", "i").lowercase() else s.replace('I', 'ı').replace('İ', 'i').lowercase()
+    fun lower(s: String): String = if (!BookLang.tr) s.replace("İ", "i").lowercase() else s.replace('I', 'ı').replace('İ', 'i').lowercase()
 
     private fun h(s: String): Long { var x = -3750763034362895579L; for (c in s) { x = x xor c.code.toLong(); x *= 1099511628211L }; return x }
 
@@ -50,22 +52,38 @@ object Consensus {
 
     private fun checkable(core: String) = core.length >= 4 && core.all { it.isLetter() }
 
-    private fun marks(s: String) = s.count { it in "öüşçğÖÜŞÇĞ" }
+    private fun marks(s: String) = s.count { it in if (BookLang.es) "áéíóúüñÁÉÍÓÚÜÑ" else "öüşçğÖÜŞÇĞ" }
     private fun isAcronym(core: String) = core.length <= 6 && core.all { it.isUpperCase() }
 
     /** İki sözcük yalnızca karışan harflerde (ı/i, u/ü …) mi ayrılıyor? */
-    private fun onlyConfusables(a: String, b: String) = a.length == b.length && a.indices.all { a[it] == b[it] || swap[a[it]] == b[it] }
+    private fun onlyConfusables(a: String, b: String) = a.length == b.length && a.indices.all { a[it] == b[it] || (if (BookLang.es) b[it] in (swapEs[a[it]] ?: "") else swap[a[it]] == b[it]) }
+
+    /** İspanyolcada karışanlar: vurgulu/vurgusuz ünlü, ü ve ñ; bir de Türkçe modelden kalmış harfler. */
+    private val swapEs: Map<Char, String> = mapOf('a' to "á", 'e' to "é", 'i' to "í", 'o' to "ó", 'u' to "úü", 'n' to "ñ", 'á' to "a", 'à' to "áa", 'â' to "áa", 'ã' to "áa", 'é' to "e", 'è' to "ée", 'ê' to "ée", 'í' to "i", 'ì' to "íi", 'î' to "íi", 'ï' to "íi", 'ı' to "ií",
+        'ó' to "o", 'ò' to "óo", 'ô' to "óo", 'õ' to "óo", 'ö' to "óo", 'ú' to "uü", 'ù' to "úu", 'û' to "úu", 'ü' to "uú", 'ñ' to "n", 'ń' to "ñn", 'ň' to "ñn", 'ğ' to "g", 'ş' to "s", 'ç' to "c").let { m -> m + m.entries.associate { (k, v) -> k.uppercaseChar() to v.uppercase() }.filterKeys { it !in m } }
+
+    /** Sözlükte olmayan İspanyolca sözcüğün tek harf işareti değişerek sözlüğe giren tek biçimi (corazon → corazón, senor → señor). */
+    private fun repairSpanish(core: String): String? {
+        val found = LinkedHashSet<String>()
+        for (i in core.indices) for (c in swapEs[core[i]].orEmpty()) { val v = core.replaceRange(i, i + 1, c.toString()); if (Lexicon.contains(v)) found += v }
+        if (found.isNotEmpty()) return found.singleOrNull()
+        // vurgu yanlış ünlüye konmuş (corázon → corazón) ya da iki işaret birden düşmüş
+        for (i in core.indices) for (c in swapEs[core[i]].orEmpty()) for (j in i + 1 until core.length) for (d in swapEs[core[j]].orEmpty()) {
+            val a = core.toCharArray(); a[i] = c; a[j] = d; val v = a.concatToString(); if (Lexicon.contains(v)) found += v }
+        return found.singleOrNull()
+    }
 
     /**
      * Sözlükte OLAN sözcüğe asla dokunulmaz ("oldu" → "öldü" gibi bozulmaları önler).
      * Sözlükte olmayan bir sözcüğün tek (yoksa iki) karışan harf değişimiyle sözlüğe giren TEK biçimini döndürür; yoksa null. */
     fun repairCore(core: String): String? {
         // Paddle Türkçe harfi başka dilin harfiyle okuyabilir (bugünkū, gózüküyor). Çevriyazıdaki ā, ī ve sözlüğün tanımadığı biçimler olduğu gibi kalır
-        if (!BookLang.en && Lexicon.available && core.any { it in FOREIGN }) {
+        if (BookLang.tr && Lexicon.available && core.any { it in FOREIGN }) {
             val t = core.map { FOREIGN[it] ?: it }.joinToString("")
             return if (Lexicon.contains(t)) t else repairCore(t)
         }
         if (!Lexicon.available || !checkable(core) || isAcronym(core) || Lexicon.contains(core)) return null
+        if (BookLang.es) return if (core.length > 24) null else repairSpanish(core)
         // İngilizcede yalnızca yanlışlıkla konmuş Türkçe harf geri alınır (wıth → with), işaret eklenmez
         val idx = core.indices.filter { swap.containsKey(core[it]) && (!BookLang.en || core[it] in "ıİüÜğĞçÇöÖşŞ") }
         if (idx.isEmpty() || idx.size > 14) return null

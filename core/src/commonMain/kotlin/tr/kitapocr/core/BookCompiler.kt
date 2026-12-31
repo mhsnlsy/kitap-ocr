@@ -3,9 +3,9 @@ package tr.kitapocr.core
 /** Derleyici girdisi: bir sayfanın OCR sonucu (elle düzeltildiyse [edited] ve düzeltilmiş [text]). */
 class SourcePage(val words: List<WordBox>, val text: String, val widthPx: Int, val heightPx: Int, val edited: Boolean = false)
 
-enum class SectionKind(val epubType: String, private val tr: String, private val en: String) {
-    TITLE("titlepage", "İç kapak", "Title page"), COLOPHON("copyright-page", "Künye", "Copyright"), TOC("toc", "İçindekiler", "Contents"), BODY("chapter", "Metin", "Text");
-    val label: String get() = BookLang.t(tr, en)
+enum class SectionKind(val epubType: String, private val tr: String, private val en: String, private val es: String) {
+    TITLE("titlepage", "İç kapak", "Title page", "Portada"), COLOPHON("copyright-page", "Künye", "Copyright", "Créditos"), TOC("toc", "İçindekiler", "Contents", "Índice"), BODY("chapter", "Metin", "Text", "Texto");
+    val label: String get() = BookLang.t(tr, en, es)
 }
 
 /** Akış öğeleri. [Piece.page] > 0: o taranmış sayfa bu parçadan önce başlar. */
@@ -41,6 +41,7 @@ object BookCompiler {
     internal fun fold(s: String): String = buildString {
         for (c in Lexicon.lower(s)) when (c) {
             'ı' -> append('i'); 'ö' -> append('o'); 'ü', 'û' -> append('u'); 'ş' -> append('s'); 'ç' -> append('c'); 'ğ' -> append('g'); 'â' -> append('a'); 'î' -> append('i')
+            'á', 'à' -> append('a'); 'é', 'è', 'ê' -> append('e'); 'í' -> append('i'); 'ó' -> append('o'); 'ú' -> append('u'); 'ñ' -> append('n')
             else -> if (c.isLetterOrDigit()) append(c) else if (isNotEmpty() && last() != ' ') append(' ')
         }
     }.trim()
@@ -118,7 +119,7 @@ object BookCompiler {
         drop()
         return Toc(heading, entries, if (rows.isEmpty()) 0f else numbered.toFloat() / rows.size)
     }
-    private fun isTocTitle(f: String) = similar(f, "icindekiler") || f == "icerik" || f == "contents" || f == "table of contents"
+    private fun isTocTitle(f: String) = similar(f, "icindekiler") || f == "icerik" || f == "contents" || f == "table of contents" || BookLang.es && (similar(f, "indice") || f == "indice general" || similar(f, "contenido") || f == "sumario" || f == "tabla de contenidos" || f == "tabla de contenido")
 
     // ------------------------------------------------------------------ sınıflandırma
     private val namedEn = mapOf("preface" to "preface", "foreword" to "foreword", "acknowledgments" to "acknowledgments", "acknowledgements" to "acknowledgments", "introduction" to "introduction",
@@ -128,30 +129,44 @@ object BookCompiler {
     private val namedTr = mapOf("onsoz" to "preface", "on soz" to "preface", "sunus" to "foreword", "takdim" to "foreword", "tesekkur" to "acknowledgments", "giris" to "introduction",
         "baslarken" to "introduction", "kisaltmalar" to "chapter", "kaynakca" to "bibliography", "kaynaklar" to "bibliography", "bibliyografya" to "bibliography", "dizin" to "index",
         "indeks" to "index", "sonuc" to "conclusion", "sonsoz" to "afterword", "ekler" to "appendix", "notlar" to "endnotes", "kronoloji" to "appendix", "sozluk" to "glossary")
-    private val named get() = if (BookLang.en) namedEn else namedTr
+    // İspanyolca kitapta "Índice" içindekiler demektir; dizin "Índice onomástico/analítico" diye geçer
+    private val namedEs = mapOf("prefacio" to "preface", "prologo" to "preface", "presentacion" to "foreword", "agradecimientos" to "acknowledgments", "introduccion" to "introduction", "nota preliminar" to "preface", "nota del autor" to "preface",
+        "abreviaturas" to "chapter", "siglas" to "chapter", "lista de abreviaturas" to "chapter", "bibliografia" to "bibliography", "referencias" to "bibliography", "referencias bibliograficas" to "bibliography", "fuentes" to "bibliography",
+        "indice onomastico" to "index", "indice analitico" to "index", "indice alfabetico" to "index", "indice de nombres" to "index", "conclusion" to "conclusion", "conclusiones" to "conclusion", "epilogo" to "epilogue", "apendice" to "appendix", "apendices" to "appendix",
+        "anexo" to "appendix", "anexos" to "appendix", "notas" to "endnotes", "cronologia" to "appendix", "glosario" to "glossary", "sobre el autor" to "chapter", "sobre la autora" to "chapter")
+    private val labelsEs = mapOf("prologo" to "Prólogo", "presentacion" to "Presentación", "introduccion" to "Introducción", "bibliografia" to "Bibliografía", "referencias bibliograficas" to "Referencias bibliográficas", "indice onomastico" to "Índice onomástico", "indice analitico" to "Índice analítico",
+        "indice alfabetico" to "Índice alfabético", "indice de nombres" to "Índice de nombres", "conclusion" to "Conclusión", "epilogo" to "Epílogo", "apendice" to "Apéndice", "apendices" to "Apéndices", "cronologia" to "Cronología")
+    private val named get() = if (BookLang.en) namedEn else if (BookLang.es) namedEs else namedTr
     private const val EN_NUM = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty(?: \\w+)?|thirty(?: \\w+)?"
     // "part I played" gibi cümle başı bölüm sayılmaz: tek "i" ancak satır sonunda numaradır
     private val chapterEn = Regex("^(?:chapter|part|book|section) (?:(?:$EN_NUM|[0-9]{1,2}|[ivxl]{2,6}|v|x)(?: .*)?|i)$")
-    private val chapter get() = if (BookLang.en) chapterEn else chapterTr
+    private const val ES_NUM = "uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieciseis|diecisiete|dieciocho|diecinueve|veinte|veinti\\w+|treinta(?: y \\w+)?"
+    private const val ES_ORD = "primer|primero|primera|segundo|segunda|tercer|tercero|tercera|cuarto|cuarta|quinto|quinta|sexto|sexta|septimo|septima|octavo|octava|noveno|novena|decimo|decima|ultimo|ultima"
+    // "parte de los hombres" cümle başıdır: ardından sayı gelmeyen "parte" bölüm sayılmaz
+    private val chapterEs = Regex("^(?:(?:capitulo|parte|libro|seccion) (?:$ES_NUM|$ES_ORD|[0-9]{1,2}|[ivxl]{1,6})(?: .*)?|(?:$ES_ORD) (?:capitulo|parte|libro|seccion))$")
+    private val chapter get() = if (BookLang.en) chapterEn else if (BookLang.es) chapterEs else chapterTr
     private val chapterTr = Regex("^(?:(?:birinci|ikinci|ucuncu|dorduncu|besinci|altinci|yedinci|sekizinci|dokuzuncu|on(?: \\w+)?|onuncu|son|[0-9]{1,2}|[ivxl]{1,6}) (?:bolum|kisim|kitap)|(?:bolum|kisim) (?:[0-9]{1,2}|[ivxl]{1,6}))(?: .*)?$")
 
+    private val ES_OF = setOf("prologo", "prefacio", "nota")
     private fun namedType(f: String): String? {
         if (f.split(' ').size > 5) return null
         named.entries.firstOrNull { (k, _) -> similar(f, k) }?.let { return it.value }
         val bare = f.replace(Regex("^[0-9ivxl]{1,4} "), "")
-        return named.entries.firstOrNull { (k, _) -> similar(bare, k) || bare.startsWith("$k ve ") || BookLang.en && (bare.startsWith("$k and ") || k == "preface" && bare.startsWith("preface to ")) || bare.endsWith(" ${k}u") && k == "onsoz" || bare.endsWith(" $k") && k == "onsoz" }?.value
+        return named.entries.firstOrNull { (k, _) -> similar(bare, k) || bare.startsWith("$k ve ") || BookLang.en && (bare.startsWith("$k and ") || k == "preface" && bare.startsWith("preface to ")) || BookLang.es && (bare.startsWith("$k y ") || k in ES_OF && bare.startsWith("$k a la ") || k in ES_OF && bare.startsWith("$k del ") || k in ES_OF && bare.startsWith("$k de ")) || bare.endsWith(" ${k}u") && k == "onsoz" || bare.endsWith(" $k") && k == "onsoz" }?.value
     }
 
     private val colophonSigns = listOf("isbn", "sertifika", "yayin no", "baski", "basim", "yayin yonetmeni", "editor", "kapak tasarim", "matbaa", "tum haklari", "yayin haklari", "telif", "copyright",
         "www", "faks", "e posta", "redaksiyon", "duzelti", "dizgi", "cilt", "ozgun adi", "ceviren", "yayinlari", "yayinevi", "grafik uygulama", "sayfa duzeni", "genel yayin")
     private val colophonEn = listOf("isbn", "all rights reserved", "first published", "published by", "printed in", "printed and bound", "library of congress", "british library", "cataloguing", "cataloging", "copyright", "edition", "no part of this",
         "reproduced", "permission", "typeset", "cover design", "cover image", "www", "publisher", "university press", "reprinted", "paperback", "hardback", "translated by")
+    private val colophonEs = listOf("isbn", "todos los derechos reservados", "reservados todos los derechos", "derechos reservados", "primera edicion", "segunda edicion", "edicion", "editorial", "ediciones", "deposito legal", "impreso en", "impresion", "imprenta", "copyright", "titulo original",
+        "traduccion", "traducido por", "diseno de cubierta", "diseno de portada", "ilustracion de cubierta", "maquetacion", "prohibida", "reproduccion", "autorizacion", "www", "derechos de autor", "printed in", "queda rigurosamente", "correccion")
     private val labels = mapOf("onsoz" to "Önsöz", "sunus" to "Sunuş", "takdim" to "Takdim", "tesekkur" to "Teşekkür", "giris" to "Giriş", "baslarken" to "Başlarken", "kisaltmalar" to "Kısaltmalar",
         "kaynakca" to "Kaynakça", "kaynaklar" to "Kaynaklar", "bibliyografya" to "Bibliyografya", "dizin" to "Dizin", "indeks" to "İndeks", "sonuc" to "Sonuç", "sonsoz" to "Sonsöz", "ekler" to "Ekler", "notlar" to "Notlar", "kronoloji" to "Kronoloji", "sozluk" to "Sözlük")
     /** Tek sözcüklük bilinen başlıklar düzgün yazımıyla verilir ("ÖnsÖz" → "Önsöz"). */
-    private fun label(raw: String): String { val f = fold(raw); if (BookLang.en) return namedEn.keys.firstOrNull { similar(f, it) }?.replaceFirstChar { it.uppercase() } ?: raw.trim(); return labels.entries.firstOrNull { similar(f, it.key) }?.value ?: raw.trim() }
+    private fun label(raw: String): String { val f = fold(raw); if (BookLang.en) return namedEn.keys.firstOrNull { similar(f, it) }?.replaceFirstChar { it.uppercase() } ?: raw.trim(); if (BookLang.es) return namedEs.keys.firstOrNull { similar(f, it) }?.let { k -> labelsEs[k] ?: k.replaceFirstChar { it.uppercase() } } ?: raw.trim(); return labels.entries.firstOrNull { similar(f, it.key) }?.value ?: raw.trim() }
 
-    private fun colophonScore(t: String): Int { val f = " " + fold(t) + " "; return (if (BookLang.en) colophonEn else colophonSigns).count { " $it" in f } + (if ('©' in t) 2 else 0) + (if (Isbn.normalize(t) != null) 2 else 0) }
+    private fun colophonScore(t: String): Int { val f = " " + fold(t) + " "; return (if (BookLang.en) colophonEn else if (BookLang.es) colophonEs else colophonSigns).count { " $it" in f } + (if ('©' in t) 2 else 0) + (if (Isbn.normalize(t) != null) 2 else 0) }
 
     // ------------------------------------------------------------------ derleme
     /** Bölüm adları ve kurallar kitabın diline ([BookMeta.language]) göre seçilir. */
@@ -321,7 +336,7 @@ object BookCompiler {
             if (width < .3f || l.x1 <= l.x0) return false
             val a = l.x0 - leftAt(l); val b = rightAt(l) - l.x1; val t = Footnotes.plain(l.text).trim()
             return a > .12f * width && b > .12f * width && kotlin.math.abs(a - b) < .1f * width && t.first().isUpperCase() && t.last().let { it.isLetter() || it == ')' } && t.count { it.isLetter() } >= 3 &&
-                t.split(' ').size <= 8 && !Regex("^(sekil|harita|resim|tablo|fotograf|figure|fig|map|table|plate|illustration)( .*)?$").matches(fold(t))
+                t.split(' ').size <= 8 && !Regex("^(sekil|harita|resim|tablo|fotograf|figure|fig|map|table|plate|illustration|figura|mapa|tabla|cuadro|grafico|lamina|imagen|foto|fotografia|ilustracion)( .*)?$").matches(fold(t))
         }
         fun breaks(p: Line, l: Line): Boolean {
             if (width < .3f) return false

@@ -1,16 +1,17 @@
 import SwiftUI
 import KitapCore
 
-/// Arayüz dili: telefonun ya da Ayarlar'daki uygulama dilinin seçimi (Türkçe / İngilizce; başka dillerde İngilizce).
+/// Arayüz dili: telefonun ya da Ayarlar'daki uygulama dilinin seçimi (Türkçe / İspanyolca / İngilizce; başka dillerde İngilizce).
 enum Dil {
     static let turkce = Bundle.main.preferredLocalizations.first?.hasPrefix("tr") ?? false
+    static let ispanyolca = Bundle.main.preferredLocalizations.first?.hasPrefix("es") ?? false
     /// Yeni kitabın başlangıç dili; sayfalar okundukça metne göre düzelir.
-    static var telefon: String { turkce ? "tr" : "en" }
+    static var telefon: String { tx("tr", "en", "es") }
 }
-func tx(_ tr: String, _ en: String) -> String { Dil.turkce ? tr : en }
+func tx(_ tr: String, _ en: String, _ es: String) -> String { Dil.turkce ? tr : Dil.ispanyolca ? es : en }
 
 extension Kitap {
-    /// "tr" ya da "en".
+    /// "tr", "en" ya da "es".
     var kitapDili: String { dil ?? Dil.telefon }
     var dilOtomatik: Bool { !(dilSabit ?? false) }
     /// Otomatik dilde: okunan sayfaların çoğunluğu; sayfa yoksa ISBN'in yayın grubu.

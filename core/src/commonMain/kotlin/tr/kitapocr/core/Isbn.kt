@@ -13,9 +13,10 @@ object Isbn {
         return null
     }
 
-    /** Yayın grubundan kitabın olası dili: 975/605/625 ve 979-8-/978-0,1 gibi; bilinmiyorsa null. */
+    /** Yayın grubundan kitabın olası dili: 975/605/625 979-8-/978-0,1, 978-84 gibi; bilinmiyorsa null. */
     fun language(isbn: String): String? { val n = normalize(isbn) ?: return null
-        return when { listOf("978975", "978605", "978625", "978994").any { n.startsWith(it) } -> if (n.startsWith("978994") && !n.startsWith("9789944")) null else BookLang.TR; n.startsWith("9780") || n.startsWith("9781") || n.startsWith("9798") -> BookLang.EN; else -> null } }
+        return when { listOf("978975", "978605", "978625", "978994").any { n.startsWith(it) } -> if (n.startsWith("978994") && !n.startsWith("9789944")) null else BookLang.TR; n.startsWith("9780") || n.startsWith("9781") || n.startsWith("9798") -> BookLang.EN
+            listOf("97884", "978950", "978987", "978607", "978968", "978970", "978956", "978958", "978980", "978612", "9789972", "9789974").any { n.startsWith(it) } -> BookLang.ES; else -> null } }
 
     private fun ean13Ok(s: String): Boolean {
         var sum = 0

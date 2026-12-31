@@ -31,10 +31,10 @@ final class Kamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, A
         default: izinYok()
         }
     }
-    private func izinYok() { sorun = tx("Kamera izni kapalı. Ayarlar > Papyrio Scan bölümünden açabilirsiniz.", "Camera access is off. You can turn it on in Settings > Papyrio Scan.") }
+    private func izinYok() { sorun = tx("Kamera izni kapalı. Ayarlar > Papyrio Scan bölümünden açabilirsiniz.", "Camera access is off. You can turn it on in Settings > Papyrio Scan.", "El acceso a la cámara está desactivado. Puedes activarlo en Ajustes > Papyrio Scan.") }
     private func kur(_ barkodlu: Bool) { kuyruk.async { [self] in
         if !oturum.inputs.isEmpty { oturum.startRunning(); return }
-        guard let a = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back), let g = try? AVCaptureDeviceInput(device: a) else { DispatchQueue.main.async { self.sorun = tx("Bu aygıtta kullanılabilir kamera yok.", "No camera is available on this device.") }; return }
+        guard let a = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back), let g = try? AVCaptureDeviceInput(device: a) else { DispatchQueue.main.async { self.sorun = tx("Bu aygıtta kullanılabilir kamera yok.", "No camera is available on this device.", "Este dispositivo no tiene ninguna cámara disponible.") }; return }
         aygit = a; oturum.beginConfiguration(); oturum.sessionPreset = barkodlu ? .high : .photo
         if oturum.canAddInput(g) { oturum.addInput(g) }
         if barkodlu { let m = AVCaptureMetadataOutput(); if oturum.canAddOutput(m) { oturum.addOutput(m); m.setMetadataObjectsDelegate(self, queue: .main); if m.availableMetadataObjectTypes.contains(.ean13) { m.metadataObjectTypes = [.ean13] } } }
@@ -140,7 +140,7 @@ struct BarkodGorunumu: View {
     var body: some View {
         ZStack { Color.black.ignoresSafeArea(); Onizleme(oturum: kamera.oturum, doldur: true).ignoresSafeArea()
             RoundedRectangle(cornerRadius: 12).stroke(.white, lineWidth: 2).frame(width: 280, height: 130)
-            VStack { HStack { Button(tx("Kapat", "Close")) { kapat() }.buttonStyle(.bordered).tint(.white); Spacer() }; Spacer(); Text(kamera.sorun ?? tx("Arka kapaktaki barkodu çerçeveye getirin", "Frame the barcode on the back cover")).foregroundColor(.white).multilineTextAlignment(.center) }.padding(20)
+            VStack { HStack { Button(tx("Kapat", "Close", "Cerrar")) { kapat() }.buttonStyle(.bordered).tint(.white); Spacer() }; Spacer(); Text(kamera.sorun ?? tx("Arka kapaktaki barkodu çerçeveye getirin", "Frame the barcode on the back cover", "Encuadra el código de barras de la contraportada")).foregroundColor(.white).multilineTextAlignment(.center) }.padding(20)
         }.onAppear { kamera.barkod = { UINotificationFeedbackGenerator().notificationOccurred(.success); bulundu($0) }; kamera.ac(barkodlu: true) }.onDisappear { kamera.kapat() }
     }
 }
@@ -184,22 +184,22 @@ struct TaramaGorunumu: View {
     private var durum: String {
         if let s = kamera.sorun { return s }
         switch asama {
-        case .bekliyor: if belge { return tx("Belgeyi çerçeveye alıp sabit tutun, kenarları bulunca kendisi çeker", "Put the document in view and hold still; it captures once the edges are found") }; return yenile != nil ? tx("Aynı sayfayı sabit tutun", "Hold the same page still") : sayi == 0 ? tx("Sayfayı hizalayıp sabit tutun, kendisi çeker", "Line up the page and hold still; it captures itself") : tx("Sayfayı çevirin", "Turn the page")
-        case .cekiyor: return tx("Çekiliyor, kıpırdatmayın", "Capturing, hold still")
-        case .okuyor: return tx("Okunuyor", "Reading")
+        case .bekliyor: if belge { return tx("Belgeyi çerçeveye alıp sabit tutun, kenarları bulunca kendisi çeker", "Put the document in view and hold still; it captures once the edges are found", "Encuadra el documento y no muevas el teléfono; se captura al encontrar los bordes") }; return yenile != nil ? tx("Aynı sayfayı sabit tutun", "Hold the same page still", "Mantén quieta la misma página") : sayi == 0 ? tx("Sayfayı hizalayıp sabit tutun, kendisi çeker", "Line up the page and hold still; it captures itself", "Encuadra la página y no muevas el teléfono; se captura sola") : tx("Sayfayı çevirin", "Turn the page", "Pasa la página")
+        case .cekiyor: return tx("Çekiliyor, kıpırdatmayın", "Capturing, hold still", "Capturando, no te muevas")
+        case .okuyor: return tx("Okunuyor", "Reading", "Leyendo")
         case .sonuc:
             if let h = hata { return h }
             if let u = sayfalar.compactMap({ $0.uyari }).first { return u }
-            if tekrar { return tx("Bu sayfa daha önce taranmış görünüyor; kitaba eklenmeyecek.", "This page seems to be scanned already; it will be left out of the book.") }
+            if tekrar { return tx("Bu sayfa daha önce taranmış görünüyor; kitaba eklenmeyecek.", "This page seems to be scanned already; it will be left out of the book.", "Parece que esta página ya está escaneada; no se incluirá en el libro.") }
             let n = sayfalar.reduce(0) { $0 + $1.kelime }, d = sayfalar.reduce(0) { $0 + $1.dusuk }
-            if n == 0 { return tx("Bu sayfada yazı bulunamadı.", "No text found on this page.") }
-            return (sayfalar.count > 1 ? tx("Çift sayfa: ", "Two pages: ") : "") + tx("\(n) kelime okundu", "\(n) words read") + (d > 0 ? tx(", \(d) tanesi şüpheli", ", \(d) uncertain") : "") + (atlanan.map { "\n" + boslukYazisi($0) } ?? "")
+            if n == 0 { return tx("Bu sayfada yazı bulunamadı.", "No text found on this page.", "No se encontró texto en esta página.") }
+            return (sayfalar.count > 1 ? tx("Çift sayfa: ", "Two pages: ", "Dos páginas: ") : "") + tx("\(n) kelime okundu", "\(n) words read", "\(n) palabras leídas") + (d > 0 ? tx(", \(d) tanesi şüpheli", ", \(d) uncertain", ", \(d) dudosas") : "") + (atlanan.map { "\n" + boslukYazisi($0) } ?? "")
         }
     }
     var body: some View {
         VStack(spacing: 0) {
-            HStack { Button(tx("Bitir", "Finish")) { kapat() }; Spacer(); if sayi > 0 { Text(tx("\(sayi) sayfa", "\(sayi) page\(sayi == 1 ? "" : "s")")).font(.subheadline.monospacedDigit()) }; Spacer()
-                Button { isik.toggle(); kamera.isik(isik) } label: { Image(systemName: isik ? "bolt.fill" : "bolt.slash") }.disabled(!kamera.isikVar).accessibilityLabel(isik ? tx("Işığı kapat", "Turn light off") : tx("Işığı aç", "Turn light on")) }.padding(.horizontal, 18).frame(height: 48)
+            HStack { Button(tx("Bitir", "Finish", "Terminar")) { kapat() }; Spacer(); if sayi > 0 { Text(tx("\(sayi) sayfa", "\(sayi) page\(sayi == 1 ? "" : "s")", "\(sayi) página\(sayi == 1 ? "" : "s")")).font(.subheadline.monospacedDigit()) }; Spacer()
+                Button { isik.toggle(); kamera.isik(isik) } label: { Image(systemName: isik ? "bolt.fill" : "bolt.slash") }.disabled(!kamera.isikVar).accessibilityLabel(isik ? tx("Işığı kapat", "Turn light off", "Apagar la luz") : tx("Işığı aç", "Turn light on", "Encender la luz")) }.padding(.horizontal, 18).frame(height: 48)
             ZStack {
                 Onizleme(oturum: kamera.oturum)
                 if let k = kamera.kose, resimler.isEmpty { KoseCizgisi(kose: k).aspectRatio(kamera.oran, contentMode: .fit).allowsHitTesting(false) }
@@ -209,13 +209,13 @@ struct TaramaGorunumu: View {
                 if asama == .okuyor { ProgressView(value: ilerleme) }
                 Text(durum).font(.subheadline).multilineTextAlignment(.center).foregroundColor(asama == .sonuc ? (sorunlu ? .orange : .green) : .white).frame(minHeight: 40)
                 if asama == .sonuc {
-                    if tekrar { Button { kimlikler.forEach { k in depo.degistir(kitap, k) { $0.tekrar = nil; $0.tekrarDegil = true } }; devam() } label: { Text(tx("Tekrar değil, ekle", "Not a duplicate, add")).frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.bordered) }
+                    if tekrar { Button { kimlikler.forEach { k in depo.degistir(kitap, k) { $0.tekrar = nil; $0.tekrarDegil = true } }; devam() } label: { Text(tx("Tekrar değil, ekle", "Not a duplicate, add", "No es un duplicado, añadir")).frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.bordered) }
                     HStack(spacing: 12) {
-                        Button { yenile = kimlikler.first; sayi -= kimlikler.count; siradaki(ayni: true) } label: { Text(tx("Tekrar tara", "Scan again")).frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
-                        Button { if belge { kapat() } else { devam() } } label: { Text(belge ? tx("Bitti", "Done") : tx("Devam et", "Continue")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
+                        Button { yenile = kimlikler.first; sayi -= kimlikler.count; siradaki(ayni: true) } label: { Text(tx("Tekrar tara", "Scan again", "Escanear de nuevo")).frame(maxWidth: .infinity, minHeight: 36) }.buttonStyle(.bordered)
+                        Button { if belge { kapat() } else { devam() } } label: { Text(belge ? tx("Bitti", "Done", "Listo") : tx("Devam et", "Continue", "Continuar")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
                     }
-                } else if kamera.sorun != nil { Button { if AVCaptureDevice.authorizationStatus(for: .video) == .denied, let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } else { kapat() } } label: { Text(AVCaptureDevice.authorizationStatus(for: .video) == .denied ? tx("Ayarları aç", "Open Settings") : tx("Kapat", "Close")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
-                } else { Button { cek() } label: { Text(tx("Şimdi çek", "Capture now")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(asama == .bekliyor ? Renk.vurguUstu : .white.opacity(0.6)) }.buttonStyle(.borderedProminent).disabled(asama != .bekliyor || kamera.sorun != nil) }
+                } else if kamera.sorun != nil { Button { if AVCaptureDevice.authorizationStatus(for: .video) == .denied, let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } else { kapat() } } label: { Text(AVCaptureDevice.authorizationStatus(for: .video) == .denied ? tx("Ayarları aç", "Open Settings", "Abrir Ajustes") : tx("Kapat", "Close", "Cerrar")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(Renk.vurguUstu) }.buttonStyle(.borderedProminent)
+                } else { Button { cek() } label: { Text(tx("Şimdi çek", "Capture now", "Capturar ahora")).frame(maxWidth: .infinity, minHeight: 36).foregroundColor(asama == .bekliyor ? Renk.vurguUstu : .white.opacity(0.6)) }.buttonStyle(.borderedProminent).disabled(asama != .bekliyor || kamera.sorun != nil) }
             }.padding(16).sutun(560)
         }.background(Color.black.ignoresSafeArea()).foregroundColor(.white).environment(\.colorScheme, .dark).tint(Renk.vurgu)
         .onAppear { kamera.belge = belge; Motor.ortak.durdur(); UIApplication.shared.isIdleTimerDisabled = true; kamera.hazir = { if asama == .bekliyor { cek() } }; kamera.ac(); kamera.bekle(ayni: true); if Ornek.sahteFoto != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { cek() } } }
@@ -229,10 +229,10 @@ struct TaramaGorunumu: View {
     private func cek() {
         guard asama == .bekliyor else { return }; asama = .cekiyor
         kamera.cek { d in
-            guard let d = d, let s = depo.sayfaEkle(kitap, d, yerine: yenile) else { hata = tx("Fotoğraf kaydedilemedi. Depolama dolu olabilir.", "Could not save the photo. Storage may be full."); kimlikler = []; asama = .sonuc; return }
+            guard let d = d, let s = depo.sayfaEkle(kitap, d, yerine: yenile) else { hata = tx("Fotoğraf kaydedilemedi. Depolama dolu olabilir.", "Could not save the photo. Storage may be full.", "No se pudo guardar la foto. Puede que no quede espacio."); kimlikler = []; asama = .sonuc; return }
             UIImpactFeedbackGenerator(style: .medium).impactOccurred(); yenile = nil; asama = .okuyor; ilerleme = 0; kimlikler = [s]
             Motor.ortak.oku(kitap, s, hazir: { resimler = $0 }, ilerleme: { ilerleme = $0 }, kelime: { kutular[$0] = $1 }) { r in
-                switch r { case .success(let k): kimlikler = k; sayi += k.count; case .failure(let e): sayi += 1; hata = tx("Okunamadı: \(e.localizedDescription). Fotoğraf saklandı.", "Could not be read: \(e.localizedDescription). The photo was kept.") }
+                switch r { case .success(let k): kimlikler = k; sayi += k.count; case .failure(let e): sayi += 1; hata = tx("Okunamadı: \(e.localizedDescription). Fotoğraf saklandı.", "Could not be read: \(e.localizedDescription). The photo was kept.", "No se pudo leer: \(e.localizedDescription). La foto se conservó.") }
                 asama = .sonuc; UINotificationFeedbackGenerator().notificationOccurred(sorunlu ? .warning : .success)
             }
         }
