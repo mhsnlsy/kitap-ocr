@@ -92,7 +92,7 @@ class PapyrioTest {
     /** Kitabı düzenleme: gerçek sayfalar; ekrandaki değişiklik saklanır ve EPUB'a, PDF'e, metne yansır; sayfalar değişmez. */
     @Test fun t6_editBook() = runBlocking<Unit> {
         val c = app.container; val b = c.repo.books.first().first { it.title == title }; val before = c.repo.pageList(b.id).map { it.effectiveText }
-        c.repo.writeEdit(b.id, null); openBook(); shot("11-kitap"); assertNotNull(dev.wait(Until.findObject(By.text("Edit the book")), 10_000)).click()
+        c.repo.writeEdit(b.id, null); c.prefs.lowConf = .93f; openBook(); shot("11-kitap"); assertNotNull(dev.wait(Until.findObject(By.text("Edit the book")), 10_000)).click()
         assertNotNull(dev.wait(Until.findObject(By.textStartsWith("Tap a paragraph")), 60_000), "düzenleme açılmadı"); Thread.sleep(3000); shot("12-duzenle")
         // bul ve değiştir
         dev.findObject(By.desc("Find and replace")).click(); val f = assertNotNull(dev.wait(Until.findObject(By.text("Find")), 5000)); f.click(); ins.sendStringSync("butter"); Thread.sleep(3000); shot("13-bul")
@@ -102,7 +102,7 @@ class PapyrioTest {
         // bölümler
         dev.findObject(By.desc("Chapters")).click(); assertNotNull(dev.wait(Until.findObject(By.desc("Chapter actions")), 5000)); Thread.sleep(800); shot("15-bolumler"); dev.findObject(By.desc("Chapter actions")).click(); Thread.sleep(800); shot("16-bolum-islemleri"); dev.pressBack(); Thread.sleep(500); dev.findObject(By.desc("Close")).click(); Thread.sleep(800)
         // emin olunmayan sözcükler
-        dev.findObject(By.textStartsWith("Check "))?.let { it.click(); Thread.sleep(4000); shot("17-supheli"); val n = dev.findObject(By.textContains(" / ")).text; assertNotNull(dev.findObject(By.text("Correct"))).click(); Thread.sleep(2500); shot("18-supheli-2"); println("SONUC şüpheli $n -> ${dev.findObject(By.textContains(" / "))?.text}"); dev.findObject(By.desc("Close"))?.click(); Thread.sleep(800) }
+        assertNotNull(dev.wait(Until.findObject(By.textStartsWith("Check ")), 5000), "şüpheli düğmesi yok").let { it.click(); Thread.sleep(4000); shot("17-supheli"); val n = dev.findObject(By.textContains(" / ")).text; assertNotNull(dev.findObject(By.text("Correct"))).click(); Thread.sleep(2500); shot("18-supheli-2"); println("SONUC şüpheli $n -> ${dev.findObject(By.textContains(" / "))?.text}"); dev.findObject(By.desc("Close"))?.click(); Thread.sleep(800) }
         // paragraf
         val p = e.sections.flatMap { it.blocks }.first { it.kind == tr.kitapocr.core.EditKind.TEXT && it.text.length > 60 }; assertNotNull(dev.wait(Until.findObject(By.text(e.display(p))), 5000), "paragraf görünmüyor").click()
         assertNotNull(dev.wait(Until.findObject(By.text("Paragraph")), 5000)); Thread.sleep(800); dev.findObject(By.text("Show the photo of the page"))?.click(); Thread.sleep(3500); shot("19-paragraf")
@@ -112,7 +112,7 @@ class PapyrioTest {
         // çıktılar
         val ep = c.exporter.shareable(b, tr.kitapocr.export.ExportKind.EPUB_TEXT, "edit"); val all = java.util.zip.ZipFile(ep).use { z -> z.entries().toList().filter { it.name.endsWith("html") }.joinToString(" ") { z.getInputStream(it).reader().readText() } }; assertTrue("margarine" in all)
         assertTrue("margarine" in c.exporter.shareable(b, tr.kitapocr.export.ExportKind.TXT, "edit").readText()); assertTrue(c.exporter.shareable(b, tr.kitapocr.export.ExportKind.PDF_LAYOUT, "edit").length() > 2000)
-        assertEquals(before, c.repo.pageList(b.id).map { it.effectiveText }); c.repo.writeEdit(b.id, null)
+        assertEquals(before, c.repo.pageList(b.id).map { it.effectiveText }); c.repo.writeEdit(b.id, null); c.prefs.lowConf = .6f
     }
 
     @Test fun t2_opensInPapyrio() {

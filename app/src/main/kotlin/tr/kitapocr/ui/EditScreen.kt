@@ -78,8 +78,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -138,12 +136,18 @@ fun EditScreen(c: AppContainer, nav: NavController, bookId: Long) {
     val b = book; val rows = remember(b) { b?.let(::rows).orEmpty() }
     val doubts by produceState(emptyList<Doubt>(), b, session) { val s = session; value = if (b == null || s == null) emptyList() else withContext(Dispatchers.Default) { b.doubts(s.session.sources, low) } }
     val hits by produceState(emptyList<Int>(), b, find, case, whole, searching) { value = if (b == null || !searching || find.isBlank()) emptyList() else withContext(Dispatchers.Default) { b.find(find, lang, case, whole) } }
-    val current = hits.getOrNull(hit.coerceIn(0, maxOf(0, hits.lastIndex)))
+    val at = hit.coerceIn(0, maxOf(0, hits.lastIndex)); val current = hits.getOrNull(at); val nth = (0 until at).count { hits[it] == current }
     fun jump(row: Int) { if (row >= 0) scope.launch { list.scrollToItem(row, -120) } }
-    LaunchedEffect(current, hit) { if (current != null) jump(rows.indexOfFirst { it.block?.id == current }) }
+    LaunchedEffect(current, nth, rows) {
+        val i = if (current == null) -1 else rows.indexOfFirst { it.block?.id == current }; if (i < 0) return@LaunchedEffect
+        list.scrollToItem(i, -120); val t = b!!.display(rows[i].block!!); val s = b.spans(t, find, lang, case, whole).getOrNull(nth) ?: return@LaunchedEffect
+        // uzun paragrafta sözcüğün olduğu satıra kadar
+        val h = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i }?.size ?: 0; list.scrollToItem(i, (h * s.toFloat() / maxOf(1, t.length)).toInt() - 160)
+    }
     LaunchedEffect(find, case, whole) { hit = 0 }
     BackHandler(searching) { searching = false }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(topBar = {
         Column {
             TopAppBar(title = { Text(tx("Kitabı düzenle", "Edit the book", "Editar el libro"), maxLines = 1) },
@@ -175,7 +179,7 @@ fun EditScreen(c: AppContainer, nav: NavController, bookId: Long) {
         }
     }) { pad ->
         if (b == null) { Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { if (error == null) CircularProgressIndicator() else Text(error!!, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error) }; return@Scaffold }
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), list, contentPadding = PaddingValues(bottom = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize().imePadding(), list, contentPadding = PaddingValues(bottom = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // başlık satırı her zaman durur ki liste konumu sıra numarasıyla tutsun
             itemsIndexed(rows, key = { _, r -> r.key }) { i, r -> Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                 if (i == 0) Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -183,15 +187,14 @@ fun EditScreen(c: AppContainer, nav: NavController, bookId: Long) {
                     Text(tx("Düzeltmek için bir paragrafa ya da başlığa dokunun.", "Tap a paragraph or a heading to change it.", "Toca un párrafo o un título para cambiarlo."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 }
                 val text = when { r.note != null -> r.note.text; r.block != null -> b.display(r.block); else -> "" }
-                val mark = MaterialTheme.colorScheme.primary; val onMark = MaterialTheme.colorScheme.onPrimary
-                val shown: AnnotatedString = remember(text, find, case, whole, searching) { buildAnnotatedString { append(text); if (searching && find.isNotBlank()) for (s in b.spans(text, find, lang, case, whole)) addStyle(SpanStyle(background = mark, color = onMark), s, s + find.length) } }
+                val mark = MaterialTheme.colorScheme.primary; val onMark = MaterialTheme.colorScheme.onPrimary; val soft = MaterialTheme.colorScheme.primaryContainer
+                val shown: AnnotatedString = remember(text, find, case, whole, searching, if (r.block?.id == current) nth else -1) { buildAnnotatedString { append(text); if (searching && find.isNotBlank()) b.spans(text, find, lang, case, whole).forEachIndexed { k, s -> addStyle(if (r.block != null && r.block.id == current && k == nth) SpanStyle(background = mark, color = onMark) else SpanStyle(background = soft), s, s + find.length) } } }
                 when {
                     r.note != null -> Row(Modifier.fillMaxWidth().clickable { open = r }.padding(horizontal = 20.dp, vertical = 5.dp)) { Text(r.note.label + ".  ", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold); Text(shown, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Serif) }
                     r.block == null -> { if (i > 0) HorizontalDivider(Modifier.padding(top = 20.dp)); Text(r.section.title, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                     else -> { val k = r.block.kind; if (k == EditKind.CHAPTER && i > 0) HorizontalDivider(Modifier.padding(top = 20.dp))
                         Text(if (k == EditKind.TOC && r.block.printed.isNotEmpty()) shown + AnnotatedString("  –  ${r.block.printed}") else shown,
-                            Modifier.fillMaxWidth().clickable { open = r }.then(if (searching && r.block.id == current) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier)
-                                .padding(start = if (k == EditKind.TOC && r.block.level > 1) 40.dp else 20.dp, end = 20.dp, top = if (k == EditKind.CHAPTER) 22.dp else if (k == EditKind.HEADING) 14.dp else 6.dp, bottom = if (k == EditKind.CHAPTER) 14.dp else 6.dp),
+                            Modifier.fillMaxWidth().clickable { open = r }                                .padding(start = if (k == EditKind.TOC && r.block.level > 1) 40.dp else 20.dp, end = 20.dp, top = if (k == EditKind.CHAPTER) 22.dp else if (k == EditKind.HEADING) 14.dp else 6.dp, bottom = if (k == EditKind.CHAPTER) 14.dp else 6.dp),
                             fontFamily = FontFamily.Serif, textAlign = if (k == EditKind.CHAPTER || k == EditKind.HEADING || r.section.kind == SectionKind.TITLE) TextAlign.Center else TextAlign.Start,
                             style = when (k) { EditKind.CHAPTER -> MaterialTheme.typography.headlineSmall; EditKind.HEADING -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.bodyLarge }, fontWeight = if (k == EditKind.CHAPTER || k == EditKind.HEADING) FontWeight.Bold else null) }
                 }
@@ -202,6 +205,7 @@ fun EditScreen(c: AppContainer, nav: NavController, bookId: Long) {
     open?.let { r -> if (b != null) BlockDialog(b, r, r.block?.page ?: r.note!!.page, session, { open = null }) { n -> open = null; apply(n) } }
     if (review && b != null) DoubtDialog(b, doubts, session, { review = false }) { apply(it) }
     if (outline && b != null) OutlineDialog(b, { outline = false }, { s -> outline = false; jump(rows.indexOfFirst { it.section.id == s }) }) { apply(it) }
+    }
     if (reset) AlertDialog({ reset = false }, title = { Text(tx("Düzenleme silinsin mi?", "Discard your edits?", "¿Descartar tus cambios?")) },
         text = { Text(tx("Bu ekranda yaptığınız bütün değişiklikler silinir ve kitap taranan sayfalardan yeniden kurulur. Sayfalarda yaptığınız düzeltmeler kalır.", "All the changes you made on this screen are removed and the book is built from the scanned pages again. Corrections made on the pages stay.", "Se eliminan todos los cambios hechos en esta pantalla y el libro se vuelve a formar con las páginas escaneadas. Las correcciones hechas en las páginas se conservan.")) },
         confirmButton = { TextButton({ reset = false; undo = emptyList(); book = null; session = null; scope.launch { withContext(Dispatchers.IO) { lock.withLock { c.repo.writeEdit(bookId, null) } }; load() } }) { Text(tx("Düzenlemeyi sil", "Discard", "Descartar")) } },
@@ -210,7 +214,8 @@ fun EditScreen(c: AppContainer, nav: NavController, bookId: Long) {
 
 @Composable
 private fun Full(title: String, onClose: () -> Unit, action: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    BackHandler(onBack = onClose)
+    run {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Column(Modifier.systemBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClose) { Icon(Icons.Default.Close, tx("Kapat", "Close", "Cerrar")) }; Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1); action() }

@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
 private val Light = lightColorScheme(
     primary = Color(0xFF85652F), onPrimary = Color.White, primaryContainer = Color(0xFFE9DDC6), onPrimaryContainer = Color(0xFF231E17),
     secondary = Color(0xFF6F675B), onSecondary = Color.White, secondaryContainer = Color(0xFFE9DDC6), onSecondaryContainer = Color(0xFF231E17),
-    background = Color(0xFFFAF7F1), surface = Color(0xFFFAF7F1), surfaceVariant = Color(0xFFF1ECE2), error = Color(0xFFBA1A1A),
+    background = Color(0xFFFAF7F1), surface = Color(0xFFFAF7F1), surfaceVariant = Color(0xFFF1ECE2), surfaceContainer = Color(0xFFF1ECE2), surfaceContainerHigh = Color(0xFFF1ECE2), outlineVariant = Color(0xFFDDD3C1), error = Color(0xFFBA1A1A),
 )
 
 /** AMOLED uyumlu koyu tema: arka plan saf siyah. */
