@@ -45,7 +45,7 @@ class PagePrepTest {
             val parts = if (sp == null) listOf(img) else listOf(PagePrep.half(img, sp, false), PagePrep.half(img, sp, true))
             var fc = 0
             parts.forEachIndexed { i, p ->
-                val t0 = System.nanoTime(); val r = PagePrep.clean(p, ocr.textMap(p, 1600)); val ms = (System.nanoTime() - t0) / 1_000_000; fc += r.fingers
+                val t0 = System.nanoTime(); val r = PagePrep.clean(p, ocr.textMap(p, 1600)) { ocr.textMap(it, 1600) }; val ms = (System.nanoTime() - t0) / 1_000_000; fc += r.fingers
                 val again = LineTracer.trace(ocr.textMap(r.image, 1600), r.image.width, r.image.height)
                 fun dev(l: List<TextLine>) = l.filter { it.right - it.left > p.width * .35 }.map { q -> (q.ys.drop(4).dropLast(4).max() - q.ys.drop(4).dropLast(4).min()) / q.thick }.maxOrNull() ?: 0f
                 val before = LineTracer.trace(ocr.textMap(p, 1600), p.width, p.height)
@@ -65,7 +65,7 @@ class PagePrepTest {
         val pages = System.getProperty("kitapocr.pages").orEmpty(); if (pages.isEmpty() || models.isEmpty()) return
         val ocr = PaddleOcr("$models/PP-OCRv6_det_small.onnx", "$models/PP-OCRv6_rec_small.onnx", threads = 2); val bad = ArrayList<String>()
         for (f in File(pages).listFiles { x -> x.name.endsWith(".jpg") }!!.sortedBy { it.name }) {
-            val img = load(f); val map = ocr.textMap(img, 1600); val r = PagePrep.clean(img, map); val ref = File(f.path.removeSuffix(".jpg") + ".txt").readText()
+            val img = load(f); val map = ocr.textMap(img, 1600); val r = PagePrep.clean(img, map) { ocr.textMap(it, 1600) }; val ref = File(f.path.removeSuffix(".jpg") + ".txt").readText()
             val a = TextMetrics.evaluate(ref, ocr.recognize(img).text).cer; val b = if (r.image === img) a else TextMetrics.evaluate(ref, ocr.recognize(r.image).text).cer
             println("%s;bölündü=%b;düzleştirildi=%b(%.2f);parmak=%d;%.4f;%.4f".format(f.name, PagePrep.findSplit(img, map) != null, r.flattened, r.curve, r.fingers, a, b))
             if (PagePrep.findSplit(img, map) != null || r.fingers > 0 || b > a + 0.004) bad += f.name

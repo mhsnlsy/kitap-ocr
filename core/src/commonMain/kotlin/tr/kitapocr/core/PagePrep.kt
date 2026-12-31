@@ -173,11 +173,17 @@ object PagePrep {
 
     class Result(val image: RasterImage, val flattened: Boolean, val fingers: Int, val fingerOnText: Boolean, val curve: Float)
 
-    fun clean(img: RasterImage, map: TextMap, dewarp: Boolean = true, finger: Boolean = true): Result {
+    /** [remap]: temizlenmiş görüntünün tespit haritası. Köşesi kalkan sayfada ilk düzleştirmeden artan bükülme ikinci geçişte giderilir. */
+    fun clean(img: RasterImage, map: TextMap, dewarp: Boolean = true, finger: Boolean = true, remap: ((RasterImage) -> TextMap)? = null): Result {
         val lines = LineTracer.trace(map, img.width, img.height)
         val f = if (finger) FingerRemover.remove(img, lines) else FingerRemover.Out(img, 0, false)
         val w = if (dewarp) Dewarp.fit(lines, img.width, img.height) else null
-        return Result(if (w != null) w.apply(f.image) else f.image, w != null, f.count, f.onText, w?.curve ?: 0f)
+        var out = if (w != null) w.apply(f.image) else f.image; var flat = w != null; var curve = w?.curve ?: 0f
+        if (dewarp && remap != null && out !== img) {
+            val again = LineTracer.trace(remap(out), out.width, out.height)
+            Dewarp.fit(again, out.width, out.height)?.let { out = it.apply(out); flat = true; curve = max(curve, it.curve) }
+        }
+        return Result(out, flat, f.count, f.onText, curve)
     }
 }
 
@@ -449,8 +455,16 @@ object FingerRemover {
             count++; for (p in comp) mask[p] = true
         }
         if (count == 0) return none
+        // Tespit modelinin yazı gördüğü yer parmak değildir: objektife yakın parmağın kâğıda vuran sıcak ışığı ten renginde görünür ama altındaki yazı okunur
+        val text = BooleanArray(n)
+        for (l in lines) {
+            val e = l.thick * k * 0.8f; val up = l.thick * k * 1.15f + 1; val a = (l.left * k - e).toInt().coerceIn(0, w - 1); val b = (l.right * k + e).toInt().coerceIn(0, w - 1); val px = (l.right - l.left) / max(1, l.xs.size - 1)
+            for (x in a..b) { val c = l.ys[(((x + .5f) / k - l.left) / px).toInt().coerceIn(0, l.ys.size - 1)] * k
+                for (y in (c - up).toInt().coerceIn(0, h - 1)..(c + up).toInt().coerceIn(0, h - 1)) text[y * w + x] = true }
+        }
+        for (i in 0 until n) if (text[i]) mask[i] = false
         // tırnak/parlama boşlukları ve parmağın kenar gölgesi
-        val fill = dilate(mask, w, h, max(3f, (x1 - x0) * 0.022f)); for (i in 0 until n) if (!hull[i]) fill[i] = false
+        val fill = dilate(mask, w, h, max(3f, (x1 - x0) * 0.022f)); for (i in 0 until n) if (!hull[i] || text[i]) fill[i] = false
         // kâğıt yüzeyi: maskesiz açık piksellerden kaba-ince doldurma
         val good = BooleanArray(n) { page[it] && !fill[it] && Y[it] > py * 0.35f }
         val near = dilate(BooleanArray(n) { page[it] && Y[it] < localMax(Y, it, w, h) * 0.86f }, w, h, 1.5f)
@@ -469,7 +483,8 @@ object FingerRemover {
         // Parmak yazı bloğunun içine giriyorsa altındaki metin okunamaz
         val L = lines.map { it.left }.sorted()[lines.size / 5] * k; val Rr = lines.map { it.right }.sorted()[lines.size * 4 / 5] * k
         val T = lines.minOf { it.midY } * k; val B = lines.maxOf { it.midY } * k
-        var hit = 0; for (i in 0 until n) if (mask[i]) { val x = i % w; val y = i / w; if (x > L + th && x < Rr - th && y > T - th && y < B + th) hit++ }
+        val clear = dist2(text, w, h); val far = 2.25f * th * th // satır araları kapanmış yazı sayılmaz
+        var hit = 0; for (i in 0 until n) if (mask[i] && clear[i] > far) { val x = i % w; val y = i / w; if (x > L + th && x < Rr - th && y > T - th && y < B + th) hit++ }
         return Out(RasterImage(W, H, out), count, hit > th * th * 1.5f)
     }
 

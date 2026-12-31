@@ -94,6 +94,8 @@ object PageLayoutText {
             val mx = xs.average().toFloat(); val my = base.average().toFloat()
             val sxx = xs.sumOf { ((it - mx) * (it - mx)).toDouble() }.toFloat()
             val slope = if (ws.size < 4 || sxx < 1f) 0f else (xs.indices.sumOf { ((xs[it] - mx) * (base[it] - my)).toDouble() }.toFloat() / sxx).coerceIn(-0.12f, 0.12f)
+            // Paddle kutusu sözcükten geniştir: o sözcük satırdaki ötekilerden iri görünmesin
+            val fit = ws.map { val n = measure(it.text) * size; if (n > 0) it.w * pw / n else 1f }.sorted()[ws.size / 2].coerceIn(0.6f, 1.5f)
             for ((i, w) in ws.withIndex()) {
                 val nat = measure(w.text) * size
                 // Paddle kutuları birbirine değer: sözcükler yapışmasın diye bitişik kenarlardan boşluk payı bırak
@@ -102,7 +104,8 @@ object PageLayoutText {
                 val left = if (i > 0) lack(ws[i - 1], w) else 0f; val right = if (i < ws.lastIndex) lack(w, ws[i + 1]) else 0f
                 val target = (w.w * pw - left - right).coerceAtLeast(1f)
                 // sondaki boşluk karakteri kopyalama ve aramada sözcükleri ayırır
-                out += Placed(if (i < ws.lastIndex) w.text + " " else w.text, w.x * pw + left, my + slope * (xs[i] - mx), size, if (nat > 0) (target / nat).coerceIn(0.6f, 1.5f) else 1f)
+                val sx = if (nat > 0) (target / nat).coerceIn(0.6f, 1.5f).coerceIn(fit * 0.85f, fit * 1.15f).coerceAtMost(maxOf(0.6f, target / nat)) else 1f
+                out += Placed(if (i < ws.lastIndex) w.text + " " else w.text, w.x * pw + left + ((target - nat * sx) / 2).coerceAtLeast(0f), my + slope * (xs[i] - mx), size, sx)
             }
         }
         return out

@@ -46,6 +46,12 @@ Bağımsız Türkçe metinden (UD_Turkish-BOUN) üretilmiş **sentetik** sayfala
 ## 1.10.0: atlanan sayfa (16 sentetik sayfa, koşul başına 9 ayrı yaprak atlatıldı)
 Net, loş ve hafif bulanık çekimde tarama bitince 27/27, atlar atlamaz 23/27 yakalandı; eksiksiz kitapta boş alarm yok. Titrek ve çok bulanık sayfada numaralar okunamadığından güvenilmez.
 
+## 1.11.1: yazıya vuran parmak ışığı, kalkık köşe, ı/i ve v/y (JVM, Tesseract 5.3.4)
+`scripts/gen_curl.py` ile üretilen 8 **sentetik** sayfa, 1.388 sözcük: yanlış sözcük 59 → 7. Kalan 7'si aynı sözcükte büyük/küçük harf (ışığı → Işığı).
+- Neden: `FingerRemover`, objektife yakın parmağın kâğıda vuran ışığını parmak sanıp altındaki okunur yazıyı siliyordu. Artık tespit modelinin yazı gördüğü yer silinmez; gerçekten örtülen yazıda uyarı sürer (`parmakyazi`).
+- Türkçe çözümleyicinin geçerli saydığı 212.699 biçimde sözcük onarımının bozduğu: 0 (korunacak biçimler aynı listeden çıkarıldı; bağımsız ölçüm değildir).
+- Gerçek fotoğrafın aslı elde yoktu; ekran görüntüsünden kesilen parçada silinme ve düzelme gözle doğrulandı.
+
 ## Ölçülmeyenler (açıkça)
 - Gerçek cihazda hız, bellek, ısınma, kararlılık; arka planda devam etme davranışı.
 - Gerçek kitap taramalarında (fotoğraf, eski baskı, lekeli kâğıt) doğruluk.

@@ -77,6 +77,13 @@ object Consensus {
      * Sözlükte OLAN sözcüğe asla dokunulmaz ("oldu" → "öldü" gibi bozulmaları önler).
      * Sözlükte olmayan bir sözcüğün tek (yoksa iki) karışan harf değişimiyle sözlüğe giren TEK biçimini döndürür; yoksa null. */
     fun repairCore(core: String): String? {
+        if (BookLang.tr && Lexicon.available) {
+            // İstanbul'un: ek ayrı tutulur, sözcüğün kendisi onarılır
+            val q = core.indexOfFirst { it == '\'' || it == '\u2019' }
+            if (q >= 2) return repairCore(core.substring(0, q))?.let { it + core.substring(q) }
+            if (!isAcronym(core)) LetterPairs.wrong[Lexicon.lower(core)]?.let { return cased(it, core) }
+            if (Lexicon.lower(core) in LetterPairs.valid) return null
+        }
         // Paddle Türkçe harfi başka dilin harfiyle okuyabilir (bugünkū, gózüküyor). Çevriyazıdaki ā, ī ve sözlüğün tanımadığı biçimler olduğu gibi kalır
         if (BookLang.tr && Lexicon.available && core.any { it in FOREIGN }) {
             val t = core.map { FOREIGN[it] ?: it }.joinToString("")
@@ -96,7 +103,35 @@ object Consensus {
         for (c in idx.map { core[it] }.distinct()) { val v = core.replace(c, swap[c]!!); if (Lexicon.contains(v)) two.add(v) }
         if (idx.size > 8) return if (two.size == 1) two.first() else null
         for (a in idx.indices) for (b in a + 1 until idx.size) { val v = with(idx[a], idx[b]); if (Lexicon.contains(v)) two.add(v) }
-        return if (two.size == 1) two.first() else null
+        if (two.isNotEmpty() || !BookLang.tr) return if (two.size == 1) two.first() else null
+        return inflected(core, idx) ?: repairVY(core)
+    }
+
+    /** Sağdaki küçük harfli biçimi [like] gibi büyük harfle yazar (Ister → İster). */
+    private fun cased(w: String, like: String): String {
+        fun up(c: Char) = if (c == 'i') 'İ' else if (c == 'ı') 'I' else c.uppercaseChar()
+        return if (like.length > 1 && like.all { it.isUpperCase() }) w.map { up(it) }.joinToString("") else if (like[0].isUpperCase()) up(w[0]) + w.substring(1) else w
+    }
+
+    /** Sözlüğün bilmediği çekim: "birakıyordum" yok, "bırakıyordum" da yok ama "bırakıyor" var, "birakıyor" yok. Kökü en az üç harf daha uzun tanınan tek biçim seçilir. */
+    private fun inflected(core: String, idx: List<Int>): String? {
+        val at = idx.filter { core[it] in "ıiIİ" }; if (core.length < 7 || at.isEmpty()) return null
+        fun stem(w: String): Int { for (k in w.length downTo 4) if (Lexicon.contains(w.substring(0, k))) return k; return 3 }
+        val own = stem(core); val seen = HashMap<String, Int>()
+        for (a in at.indices) for (b in a until at.size) {
+            val c = core.toCharArray(); c[at[a]] = swap[c[at[a]]]!!; if (b != a) c[at[b]] = swap[c[at[b]]]!!
+            val v = c.concatToString(); val k = stem(v)
+            if (at[b] < k && k >= 5 && k >= own + 3 && core.length - k <= 7) seen[v] = k
+        }
+        val top = seen.values.maxOrNull() ?: return null
+        return seen.filterValues { it == top }.keys.singleOrNull()
+    }
+
+    /** Sözlükte olmayan sözcükte y ile okunmuş v (ya da tersi): yayrum → yavrum. Büyük harfle başlayan özel ad olabilir, ona dokunulmaz. */
+    private fun repairVY(core: String): String? {
+        // "kov|dum" gibi tanınan kök + olağan ek geçerli sözcüktür (koydum yapılmaz); "yay|rum" değildir
+        if (core[0].isUpperCase() || (3 until core.length).any { Lexicon.contains(core.substring(0, it)) && core[it] in "dtmlnsaeıiuüycğ" }) return null
+        return core.indices.filter { core[it] == 'v' || core[it] == 'y' }.map { core.replaceRange(it, it + 1, if (core[it] == 'v') "y" else "v") }.filter { Lexicon.contains(it) }.distinct().singleOrNull()
     }
 
     fun repairWord(text: String): String {
@@ -105,7 +140,10 @@ object Consensus {
         return s.lead + r + s.trail
     }
 
-    fun repairAll(words: List<WordBox>): List<WordBox> = words.map { w -> val t = repairWord(w.text); if (t == w.text) w else w.copy(text = t) }
+    fun repairAll(words: List<WordBox>): List<WordBox> = words.mapIndexed { i, w ->
+        // tek başına "©": ardından küçük harfli sözcük geliyorsa telif işareti değil, "o" sözcüğüdür
+        val t = if (BookLang.tr && w.text == "©" && words.getOrNull(i + 1)?.text?.firstOrNull()?.isLowerCase() == true) "o" else repairWord(w.text)
+        if (t == w.text) w else w.copy(text = t) }
 
     private fun punct(a: String, b: String, bTrusted: Boolean): String = if (a.isEmpty() && bTrusted) b else a
 
@@ -126,7 +164,11 @@ object Consensus {
         if (sa.core == sb.core) { winner = a; ws = sa; other = sb; otherTrust = bTrust }
         else {
             val ia = Lexicon.contains(sa.core); val ib = Lexicon.contains(sb.core)
+            val la = Lexicon.lower(sa.core); val lb = Lexicon.lower(sb.core)
             val pickA = when {
+                // biri Türkçede olmayan ya da çok seyrek biçim (kisik/kısık, ye/ve, yar/var)
+                BookLang.tr && (LetterPairs.wrong[la] ?: LetterPairs.rare[la]) == lb -> b.conf + 0.3f < a.conf && la !in LetterPairs.wrong
+                BookLang.tr && (LetterPairs.wrong[lb] ?: LetterPairs.rare[lb]) == la -> a.conf + 0.3f >= b.conf || lb in LetterPairs.wrong
                 ia && !ib -> true
                 ib && !ia -> false
                 // ikisi de geçerli ve yalnızca ı/i, u/ü … farkı var: ölçümde Tesseract bu harflerde belirgin biçimde daha doğru
@@ -173,6 +215,16 @@ object Consensus {
         return w.copy(text = t, conf = if (sure) w.conf else minOf(w.conf, DOUBT))
     }
 
+    /** Motorlar yalnız ilk harfin büyüklüğünde ayrılıyorsa (Işığı / ışığı) cümle ortasında küçüğü, cümle başında büyüğü alınır. */
+    private fun sentenceCase(c: WordBox, a: WordBox, b: WordBox, prev: WordBox?): WordBox {
+        val s = split(c.text); val x = split(a.text).core; val y = split(b.text).core
+        if (prev == null || s.core.length < 2 || x == y || x.isEmpty() || y.isEmpty() || Lexicon.lower(x) != Lexicon.lower(y) || x.drop(1) != y.drop(1)) return c
+        val start = prev.text.trimEnd('"', '\'', '\u201D', '\u2019', ')', '\u00BB').lastOrNull()?.let { it in ".!?:\u2026" } ?: true
+        if (!start && !prev.text.last().let { it.isLetter() || it == ',' || it == ';' }) return c
+        val pick = if (x[0].isUpperCase() == start) x else y
+        return c.copy(text = s.lead + pick + s.trail)
+    }
+
     /** Tesseract tabanlı kelime listesindeki her kelimeyi, kutusuyla örtüşen Paddle kelimesiyle birebir eşleştirip karşılaştırır. */
     fun reconcile(base: List<WordBox>, other: List<WordBox>): List<WordBox> {
         val used = BooleanArray(other.size)
@@ -192,7 +244,7 @@ object Consensus {
                 if (ov / maxOf(w.w, o.w).coerceAtLeast(1e-4f) < 0.55f) continue
                 if (r > bestOv && r >= 0.5f && cx in (o.x - o.w * 0.2f)..(o.x + o.w * 1.2f)) { bestOv = r; best = i }
             }
-            if (best >= 0) { used[best] = true; val o = other[best]; val c = choose(w, o); out += if (split(w.text).core == split(o.text).core) c else doubt(c) } else out += doubt(w)
+            if (best >= 0) { used[best] = true; val o = other[best]; val c = sentenceCase(choose(w, o), w, o, out.lastOrNull()); out += if (split(w.text).core == split(o.text).core) c else doubt(c) } else out += doubt(w)
         }
         return repairAll(out)
     }

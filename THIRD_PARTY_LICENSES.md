@@ -12,6 +12,7 @@
 | Kotlin, kotlinx.coroutines, kotlinx.serialization | 2.0.21 | Apache-2.0 | https://kotlinlang.org |
 | Android NDK / libc++ (statik) | r27 | Apache-2.0 (LLVM exception) | https://developer.android.com/ndk |
 | tr_words.txt.gz (Türkçe sözcük listesi; tessdata_best/tur.traineddata içinden çıkarıldı) | — | Apache-2.0 | https://github.com/tesseract-ocr/tessdata_best |
+| LetterPairs.kt (ı/i ve v/y karışma çiftleri; hermitdave/FrequencyWords 2018 Türkçe sıklık listesinden türetildi, zeyrek ile süzüldü) | 2018 | CC-BY-SA-4.0 | https://github.com/hermitdave/FrequencyWords |
 | en_words.txt.gz (İngilizce sözcük listesi; SCOWL "huge" + tessdata_best/eng.traineddata) | SCOWL 2020.12.07 | SCOWL (Kevin Atkinson; izin metni aşağıda), Apache-2.0 | http://wordlist.aspell.net |
 | es_words.txt.gz (İspanyolca sözcük listesi; RLA-ES sözlüğünün çekimli biçimleri + tessdata_best/spa.traineddata) | RLA-ES 2.8 (npm dictionary-es 4.0.0) | MPL-1.1 (GPL/LGPL/MPL üçlü lisansından seçildi), Apache-2.0 | https://github.com/sbosio/rla-es |
 
