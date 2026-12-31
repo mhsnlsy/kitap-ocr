@@ -82,6 +82,15 @@ class ConsensusTest {
         assertEquals("(sunulduğunu)", Consensus.repairWord("(sunuldugunu)"))
     }
 
+    @Test fun repairsDotsAndVY() {
+        for ((a, b) in listOf("kisik" to "kısık", "birakıyordum." to "bırakıyordum.", "Ister" to "İster", "Iki" to "İki", "Istanbul'un" to "İstanbul'un", "yayrum,”" to "yavrum,”")) assertEquals(b, Consensus.repairWord(a))
+        for (t in listOf("ışık", "Işık", "ılık", "sinir", "sınır", "adi", "adı", "ye", "yar", "kız", "Vedat", "Yavuz", "Işıl'ın", "ısı")) assertEquals(t, Consensus.repairWord(t))
+        assertEquals("ve", Consensus.choose(w("ye", 0.9f), w("ve", 0.85f)).text); assertEquals("var", Consensus.choose(w("var", 0.8f), w("yar", 0.95f)).text)
+        fun row(vararg t: String) = t.mapIndexed { i, x -> WordBox(x, .1f + i * .1f, .1f, .08f, .02f, .9f) }
+        assertEquals(listOf("kadın", "ışığı", "yaktı"), Consensus.reconcile(row("kadın", "Işığı", "yaktı"), row("kadın", "ışığı", "yaktı")).map { it.text })
+        assertEquals(listOf("gibi,", "o", "gece"), Consensus.repairAll(row("gibi,", "©", "gece")).map { it.text })
+    }
+
     @Test fun leavesValidAndUnknownWordsAlone() {
         for (t in listOf("kitabı", "Almanya'nın", "McFarland,", "1871'den", "ve", "Blackbourn")) assertEquals(t, Consensus.repairWord(t))
     }

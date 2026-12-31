@@ -61,7 +61,7 @@ class IosEngine(net: NativeNet, private val tess: NativeTess) {
         val notes = ArrayList<String>()
         val out = parts.map { p ->
             if (!flatten && !finger) { notes += ""; p } else {
-                val r = PagePrep.clean(p, map ?: paddle.textMap(p, 1600), flatten, finger)
+                val r = PagePrep.clean(p, map ?: paddle.textMap(p, 1600), flatten, finger) { paddle.textMap(it, 1600) }
                 notes += if (r.fingerOnText) "parmak" else "" // metni arayüz dilinde Swift yazar
                 r.image
             }
