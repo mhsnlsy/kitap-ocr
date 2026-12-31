@@ -78,6 +78,7 @@ struct Duzenle: View {
             Button { arama.toggle() } label: { Image(systemName: "magnifyingglass") }.disabled(m.kitap == nil).accessibilityLabel(tx("Bul ve değiştir", "Find and replace", "Buscar y reemplazar"))
             Menu {
                 Button { pencere = .bolumler } label: { Label(tx("Bölümler", "Chapters", "Capítulos"), systemImage: "list.bullet") }
+                if !m.supheli.isEmpty { Button { pencere = .supheli } label: { Label(tx("Emin olunmayan sözcükler (\(m.supheli.count))", "Uncertain words (\(m.supheli.count))", "Palabras dudosas (\(m.supheli.count))"), systemImage: "questionmark.circle") } }
                 Button(role: .destructive) { sifirla = true } label: { Label(tx("Taramadaki hâline dön", "Go back to the scanned text", "Volver al texto escaneado"), systemImage: "arrow.counterclockwise") }
             } label: { Image(systemName: "ellipsis.circle") }.disabled(m.kitap == nil).accessibilityLabel(tx("Diğer", "More", "Más"))
         } }

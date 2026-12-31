@@ -157,7 +157,8 @@ fun EditScreen(c: AppContainer, nav: NavController, bookId: Long) {
                     IconButton({ searching = !searching }, enabled = b != null) { Icon(Icons.Default.Search, tx("Bul ve değiştir", "Find and replace", "Buscar y reemplazar")) }
                     IconButton({ outline = true }, enabled = b != null) { Icon(Icons.AutoMirrored.Filled.FormatListBulleted, tx("Bölümler", "Chapters", "Capítulos")) }
                     Box { IconButton({ menu = true }, enabled = b != null) { Icon(Icons.Default.MoreVert, tx("Diğer", "More", "Más")) }
-                        DropdownMenu(menu, { menu = false }) { DropdownMenuItem({ Text(tx("Taramadaki hâline dön", "Go back to the scanned text", "Volver al texto escaneado")) }, { menu = false; reset = true }) } }
+                        DropdownMenu(menu, { menu = false }) { if (doubts.isNotEmpty()) DropdownMenuItem({ Text(tx("Emin olunmayan sözcükler (${doubts.size})", "Uncertain words (${doubts.size})", "Palabras dudosas (${doubts.size})")) }, { menu = false; review = true })
+                            DropdownMenuItem({ Text(tx("Taramadaki hâline dön", "Go back to the scanned text", "Volver al texto escaneado")) }, { menu = false; reset = true }) } }
                 })
             if (searching && b != null) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
