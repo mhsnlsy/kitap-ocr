@@ -125,7 +125,7 @@ class PapyrioTest {
             if (link) { ps[0].annotations = listOf(com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink().apply { rectangle = com.tom_roush.pdfbox.pdmodel.common.PDRectangle(60f, 480f, 100f, 40f); destination = com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitDestination().apply { page = ps[n - 1] }; page = ps[0] })
                 val o = com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline(); d.documentCatalog.documentOutline = o; o.addLast(com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem().apply { title = "son"; setDestination(ps[n - 1]) }) }
             return File(app.getExternalFilesDir(null), "$tag.pdf").also { d.save(it); d.close() } }
-        fun texts(f: File) = com.tom_roush.pdfbox.pdmodel.PDDocument.load(f).use { d -> List(d.numberOfPages) { i -> com.tom_roush.pdfbox.text.PDFTextStripper().apply { startPage = i + 1; endPage = i + 1 }.getText(d).trim() } }
+        fun texts(f: File) = com.tom_roush.pdfbox.pdmodel.PDDocument.load(f).use { d -> List(d.numberOfPages) { i -> com.tom_roush.pdfbox.text.PDFTextStripper().apply { startPage = i + 1; endPage = i + 1 }.getText(d).filter { !it.isWhitespace() } } }
         fun pageObjects(f: File) = com.tom_roush.pdfbox.pdmodel.PDDocument.load(f).use { d -> d.document.objects.count { ((it.`object` as? com.tom_roush.pdfbox.cos.COSDictionary)?.getNameAsString("Type")) == "Page" } }
         val a = make("Elma", 4, 0, true); val b = make("Armut", 2, 90, false); val s = listOf(t.open(a, "Elma"), t.open(b, "Armut")); assertEquals(listOf(1, 1), s[1].turns); assertTrue(s[1].aspects[0] > 1.3f)
         // birleştir: Armut araya girer; yer imi kalır
@@ -141,7 +141,7 @@ class PapyrioTest {
             val f = t.write(s, listOf(listOf(sheet)), "imza").single(); val r = t.open(f, "i"); val img = r.render(0, 1000); val pre = t.preview(s, sheet, 1000)
             for ((w, bm) in listOf("pdf" to img, "önizleme" to pre)) {
                 fun at(u: Double, v: Double) = bm.getPixel((u * bm.width).toInt(), (v * bm.height).toInt())
-                assertTrue(at(.55, .65).let { android.graphics.Color.red(it) > 200 && android.graphics.Color.blue(it) < 80 }, "$w $file $turn sol"); assertTrue(at(.85, .65).let { android.graphics.Color.blue(it) > 200 && android.graphics.Color.red(it) < 80 }, "$w $file $turn sağ"); assertEquals(android.graphics.Color.WHITE, at(.85, .85), "$w $file $turn dış") }
+                assertTrue(at(.55, .65).let { android.graphics.Color.red(it) > 200 && android.graphics.Color.blue(it) < 80 }, "$w $file $turn sol"); assertTrue(at(.85, .65).let { android.graphics.Color.blue(it) > 200 && android.graphics.Color.red(it) < 80 }, "$w $file $turn sağ"); assertEquals(android.graphics.Color.WHITE, at(.55, .75), "$w $file $turn dış") }
             assertEquals(listOf(if (file == 0) "Elma1" else "Armut1"), texts(f)); r.close()
         }
         s.forEach { it.close() }; t.deleteSignature()

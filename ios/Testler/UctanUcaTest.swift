@@ -67,7 +67,7 @@ final class UctanUcaTest: XCTestCase {
         for (d, tur) in [(0, 0), (0, 1), (0, 2), (1, 0), (1, 2)] as [(Int, Int32)] {
             let x = PdfSheet(id: 1, file: Int32(d), page: 0, turn: tur, marks: [PdfMark.companion.place(u: 0.5, v: 0.6, w: 0.4, h: 0.1, turn: Int32(s[d].donus[0]) + tur, image: ad)])
             let u = try PdfIs.yaz(s, [[x]], "imza")[0], y = try PdfIs.ac(u); let dosya = PdfIs.onizle([y], PdfSheet(id: 1, file: 0, page: 0, turn: 0, marks: []), 1000)!, on = PdfIs.onizle(s, x, 1000)!
-            for (a, r) in [("pdf", dosya), ("önizleme", on)] { let sol = renk(r, 0.55, 0.65), sag = renk(r, 0.85, 0.65), dis = renk(r, 0.85, 0.85); XCTAssertTrue(sol.0 > 180 && sol.2 < 90, "\(a) \(d) \(tur) sol \(sol)"); XCTAssertTrue(sag.2 > 180 && sag.0 < 90, "\(a) \(d) \(tur) sağ \(sag)"); XCTAssertTrue(dis.0 > 240 && dis.2 > 240, "\(a) \(d) \(tur) dış \(dis)") }
+            for (a, r) in [("pdf", dosya), ("önizleme", on)] { let sol = renk(r, 0.55, 0.65), sag = renk(r, 0.85, 0.65), dis = renk(r, 0.55, 0.75); XCTAssertTrue(sol.0 > 180 && sol.2 < 90, "\(a) \(d) \(tur) sol \(sol)"); XCTAssertTrue(sag.2 > 180 && sag.0 < 90, "\(a) \(d) \(tur) sağ \(sag)"); XCTAssertTrue(dis.0 > 240 && dis.2 > 240, "\(a) \(d) \(tur) dış \(dis)") }
             XCTAssertEqual(yazi(u), [d == 0 ? "Elma1" : "Armut1"])
         }
         PdfIs.imzaSil()
