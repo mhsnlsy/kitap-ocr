@@ -218,7 +218,7 @@ private struct OgeDuzenle: View {
                 ToolbarItem(placement: .cancellationAction) { Button(tx("Vazgeç", "Cancel", "Cancelar")) { kapat() } }
                 ToolbarItem(placement: .confirmationAction) { Button(tx("Kaydet", "Save", "Guardar")) { kaydet() } }
             }
-        }.navigationViewStyle(.stack)
+        }.navigationViewStyle(.stack).interactiveDismissDisabled(metin != l.text)
     }
     private var turler: some View {
         HStack(spacing: 8) {

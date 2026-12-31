@@ -130,7 +130,7 @@ fun EditScreen(c: AppContainer, nav: NavController, bookId: Long) {
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = it.message ?: "$it" }
     }
     LaunchedEffect(bookId) { load() }
-    fun save(b: EditBook) { c.appScope.launch(Dispatchers.IO) { lock.withLock { if (b === book) runCatching { c.repo.writeEdit(bookId, b) }.onFailure { error = tx("Kaydedilemedi: ${it.message}", "Could not save: ${it.message}", "No se pudo guardar: ${it.message}") } } } }
+    fun save(b: EditBook) { c.appScope.launch(Dispatchers.IO) { lock.withLock { if (b === book) runCatching { c.repo.writeEdit(bookId, b) }.onFailure { info = tx("Kaydedilemedi: ${it.message}", "Could not save: ${it.message}", "No se pudo guardar: ${it.message}") } } } }
     fun apply(n: EditBook) { val o = book ?: return; if (n === o || n == o) return; undo = (undo + o).takeLast(60); book = n; save(n) }
 
     val b = book; val rows = remember(b) { b?.let(::rows).orEmpty() }
@@ -235,8 +235,11 @@ private fun BlockDialog(book: EditBook, r: EditRow, page: Int, session: Exporter
         val id = r.block!!.id; val x = if (text == start) book else book.setText(id, text)
         return if (note) x.toNote(id) else if (kind != null && kind != was) x.setKind(id, kind!!) else x
     }
+    var ask by remember { mutableStateOf(false) }; val changed = text != start || kind != was || note != (r.note != null); val close = { if (changed) ask = true else onClose() }
+    if (ask) AlertDialog({ ask = false }, title = { Text(tx("Değişiklik kaydedilsin mi?", "Save your change?", "¿Guardar el cambio?")) },
+        confirmButton = { TextButton({ ask = false; onDone(result()) }) { Text(tx("Kaydet", "Save", "Guardar")) } }, dismissButton = { TextButton({ ask = false; onClose() }) { Text(tx("Kaydetme", "Don't save", "No guardar")) } })
     Full(when { r.note != null -> tx("Dipnot ${r.note.label}", "Footnote ${r.note.label}", "Nota al pie ${r.note.label}"); was == EditKind.CHAPTER -> tx("Bölüm başlığı", "Chapter title", "Título de capítulo"); was == EditKind.HEADING -> tx("Ara başlık", "Heading", "Subtítulo"); was == EditKind.TOC -> tx("İçindekiler satırı", "Contents entry", "Entrada del índice"); was == EditKind.LINES -> r.section.title; else -> tx("Paragraf", "Paragraph", "Párrafo") },
-        onClose, { TextButton({ onDone(result()) }) { Text(tx("Kaydet", "Save", "Guardar")) } }) {
+        close, { TextButton({ onDone(result()) }) { Text(tx("Kaydet", "Save", "Guardar")) } }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (r.section.kind == SectionKind.BODY) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (r.note == null) { FilterChip(!note && kind == EditKind.CHAPTER, { kind = EditKind.CHAPTER; note = false }, label = { Text(tx("Bölüm başlığı", "Chapter title", "Título de capítulo")) })
