@@ -90,8 +90,8 @@ android {
         applicationId = "tr.kitapocr.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.11.0"
+        versionCode = 21
+        versionName = "1.12.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf(System.getenv("KITAPOCR_ABI") ?: "arm64-v8a") } // Galaxy S21 FE (Snapdragon 888 / Exynos 2100) 64 bit ARM
         externalNativeBuild {

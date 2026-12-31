@@ -3,4 +3,4 @@
 -keepclassmembers class * { native <methods>; }
 -dontwarn ai.onnxruntime.**
 -dontwarn com.gemalto.jp2.**
--keep class com.tom_roush.pdfbox.pdmodel.encryption.** { *; }
+-keep class com.tom_roush.** { *; }
