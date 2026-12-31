@@ -24,5 +24,5 @@ jobs:
       - name: Geçici dala koy
         if: ${{ !inputs.temizle }}
         run: |
-          mkdir /tmp/d && cp app/build/outputs/apk/release/app-release.apk /tmp/d/ && cd /tmp/d && git init -q -b apk-gecici && git add . && git -c user.name=apk -c user.email=apk@users.noreply.github.com commit -qm "geçici apk"
+          mkdir /tmp/d && split -b 50M app/build/outputs/apk/release/app-release.apk /tmp/d/apk. && cd /tmp/d && git init -q -b apk-gecici && git add . && git -c user.name=apk -c user.email=apk@users.noreply.github.com commit -qm "geçici apk"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" apk-gecici
