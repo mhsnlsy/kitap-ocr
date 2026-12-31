@@ -199,15 +199,6 @@ class Refreshed(val book: EditBook, val added: Int, val redone: Int)
         else -> b } })) }.tidy()
 
     // ------------------------------------------------------------------ bul ve değiştir
-    private fun ranges(t: String, find: String, case: Boolean, whole: Boolean): List<Int> {
-        if (find.isEmpty() || t.length < find.length) return emptyList()
-        val a = if (case) t else foldCase(t); val f = if (case) find else foldCase(find); val out = ArrayList<Int>(); var i = a.indexOf(f)
-        while (i >= 0) {
-            val ok = !whole || (i == 0 || !t[i - 1].isLetterOrDigit()) && (i + f.length >= t.length || !t[i + f.length].isLetterOrDigit())
-            if (ok) out += i; i = a.indexOf(f, if (ok) i + f.length else i + 1)
-        }
-        return out
-    }
     /** Öğenin görünen metninde ([display]) bulunan yerlerin başlangıçları. */
     fun spans(text: String, find: String, lang: String, case: Boolean, whole: Boolean): List<Int> = BookLang.with(lang) { ranges(text, find, case, whole) }
     /** Bulunan yerlerin öğe kimlikleri, kitap sırasıyla; dipnotta bulunan, göndermesinin öğesiyle bildirilir. */
@@ -322,6 +313,15 @@ class Refreshed(val book: EditBook, val added: Int, val redone: Int)
         private val json = Json { ignoreUnknownKeys = true }
         private fun sup(n: String) = n.map { if (it in '0'..'9') SUP[it - '0'] else it }.joinToString("")
         /** Uzunluğu değiştirmeyen küçük harf; Türkçe kitapta I/ı ayrıdır. */
+        internal fun ranges(t: String, find: String, case: Boolean, whole: Boolean): List<Int> {
+            if (find.isEmpty() || t.length < find.length) return emptyList()
+            val a = if (case) t else foldCase(t); val f = if (case) find else foldCase(find); val out = ArrayList<Int>(); var i = a.indexOf(f)
+            while (i >= 0) {
+                val ok = !whole || (i == 0 || !t[i - 1].isLetterOrDigit()) && (i + f.length >= t.length || !t[i + f.length].isLetterOrDigit())
+                if (ok) out += i; i = a.indexOf(f, if (ok) i + f.length else i + 1)
+            }
+            return out
+        }
         internal fun foldCase(s: String): String { val c = CharArray(s.length) { i -> Lexicon.lower(s[i].toString()).let { if (it.length == 1) it[0] else s[i] } }; return c.concatToString() }
         fun decode(s: String): EditBook? = runCatching { json.decodeFromString<EditBook>(s) }.getOrNull()
         /** Sayfanın okunan metninin özeti. */

@@ -20,6 +20,7 @@ fun AppNav(c: AppContainer, onTheme: (Int) -> Unit) {
         composable("crop/{id}", listOf(navArgument("id") { type = NavType.LongType })) { CropScreen(c, nav, it.arguments!!.getLong("id")) }
         composable("edit/{id}", listOf(navArgument("id") { type = NavType.LongType })) { EditScreen(c, nav, it.arguments!!.getLong("id")) }
         composable("pdf?path={path}&name={name}", listOf(navArgument("path") { nullable = true; defaultValue = null }, navArgument("name") { nullable = true; defaultValue = null })) { PdfScreen(c, nav, it.arguments?.getString("path"), it.arguments?.getString("name")) }
+        composable("epub") { EpubScreen(c, nav) }
         composable("settings") { SettingsScreen(c, nav, onTheme) }
         composable("licenses") { LicensesScreen(nav) }
     }

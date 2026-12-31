@@ -24,6 +24,7 @@ internal expect fun utcNow(): String
 internal expect fun randomUuid(): String
 /** Sıkıştırılmış ham deflate verisi. */
 internal expect fun deflate(b: ByteArray): ByteArray
+internal expect fun inflate(b: ByteArray, size: Int): ByteArray
 internal expect fun parallelFor(n: Int, body: (Int) -> Unit)
 internal expect fun <T> locked(lock: Any, block: () -> T): T
 /** Sözlüğün her sözcüğü için [f]; sözlük bulunamazsa false. */
@@ -65,9 +66,11 @@ internal class ZipOut(private val out: OutStream) {
     private fun put(v: ByteArray) { out.write(v); pos += v.size }
     private fun le(vararg p: Pair<Long, Int>): ByteArray { val r = ByteBuf(); for ((v, n) in p) for (i in 0 until n) r.write((v ushr (8 * i)).toInt() and 255); return r.toByteArray() }
 
-    private fun entry(name: String, data: ByteArray, body: ByteArray, method: Int) {
-        val e = E(name.encodeToByteArray(), method, crc32(data), body.size, data.size, pos)
-        put(le(0x04034b50L to 4, 20L to 2, 0x800L to 2, method.toLong() to 2, 0L to 2, 0x5A21L to 2, (e.crc.toLong() and 0xFFFFFFFFL) to 4, body.size.toLong() to 4, data.size.toLong() to 4, e.name.size.toLong() to 2, 0L to 2))
+    private fun entry(name: String, data: ByteArray, body: ByteArray, method: Int) = putRaw(name, method, crc32(data), data.size, body)
+    /** Sıkıştırılmış veriyi olduğu gibi yazar. */
+    fun putRaw(name: String, method: Int, crc: Int, raw: Int, body: ByteArray) {
+        val e = E(name.encodeToByteArray(), method, crc, body.size, raw, pos)
+        put(le(0x04034b50L to 4, 20L to 2, 0x800L to 2, method.toLong() to 2, 0L to 2, 0x5A21L to 2, (e.crc.toLong() and 0xFFFFFFFFL) to 4, body.size.toLong() to 4, raw.toLong() to 4, e.name.size.toLong() to 2, 0L to 2))
         put(e.name); put(body); list += e
     }
     fun putStored(name: String, data: ByteArray) = entry(name, data, data, 0)

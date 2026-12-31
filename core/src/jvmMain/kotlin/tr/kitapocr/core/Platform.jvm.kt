@@ -19,6 +19,15 @@ internal actual fun deflate(b: ByteArray): ByteArray {
     val d = java.util.zip.Deflater(java.util.zip.Deflater.DEFAULT_COMPRESSION, true); d.setInput(b); d.finish()
     val o = java.io.ByteArrayOutputStream(); val t = ByteArray(1 shl 15); while (!d.finished()) o.write(t, 0, d.deflate(t)); d.end(); return o.toByteArray()
 }
+internal actual fun inflate(b: ByteArray, size: Int): ByteArray {
+    val i = java.util.zip.Inflater(true); try { i.setInput(b); val o = ByteArray(size); var n = 0; while (n < size) { val k = i.inflate(o, n, size - n); if (k == 0) break; n += k }; if (n != size) throw EpubError("bozuk"); return o } catch (e: java.util.zip.DataFormatException) { throw EpubError("bozuk") } finally { i.end() }
+}
+class FileSource(private val f: java.io.RandomAccessFile) : ByteSource, AutoCloseable {
+    constructor(f: java.io.File) : this(java.io.RandomAccessFile(f, "r"))
+    override val size: Long get() = f.length()
+    @Synchronized override fun read(at: Long, n: Int): ByteArray { if (at < 0 || n < 0 || at + n > f.length()) throw EpubError("bozuk"); val b = ByteArray(n); f.seek(at); f.readFully(b); return b }
+    override fun close() = f.close()
+}
 private val slot = ThreadLocal<String?>()
 internal actual fun langSlot(): String? = slot.get()
 internal actual fun setLangSlot(v: String?) = slot.set(v)

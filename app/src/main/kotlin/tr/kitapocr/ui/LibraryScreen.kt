@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -91,8 +92,10 @@ fun LibraryScreen(c: AppContainer, nav: NavController) {
                 }
                 FilledTonalButton({ scope.launch { nav.navigate("scan/" + c.repo.createBook(tx("Belge", "Document", "Documento") + " " + formatDate(System.currentTimeMillis()), "", "", "", phoneBookLanguage, doc = true)) } }, Modifier.fillMaxWidth().padding(top = 10.dp).height(56.dp)) {
                     Icon(Icons.Default.DocumentScanner, null); Spacer(Modifier.width(8.dp)); Text(tx("Tek sayfa tara", "Scan a single page", "Escanear una sola página")) }
-                androidx.compose.material3.OutlinedButton({ nav.navigate("pdf") }, Modifier.fillMaxWidth().padding(top = 10.dp).height(56.dp)) {
-                    Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(8.dp)); Text(tx("PDF birleştir, böl, imzala", "Merge, split, sign PDFs", "Unir, dividir y firmar PDF")) }
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    androidx.compose.material3.OutlinedButton({ nav.navigate("pdf") }, Modifier.weight(1f).height(56.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(8.dp)); Text(tx("PDF araçları", "PDF tools", "Herramientas PDF"), maxLines = 1) }
+                    androidx.compose.material3.OutlinedButton({ nav.navigate("epub") }, Modifier.weight(1f).height(56.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Icon(Icons.Default.EditNote, null); Spacer(Modifier.width(8.dp)); Text(tx("EPUB düzenle", "Edit an EPUB", "Editar un EPUB"), maxLines = 1) }
+                }
             }
             busy?.let { item { Text(it, color = MaterialTheme.colorScheme.primary) ; LinearProgressIndicator(Modifier.fillMaxWidth()) } }
             if (books.isEmpty()) item {

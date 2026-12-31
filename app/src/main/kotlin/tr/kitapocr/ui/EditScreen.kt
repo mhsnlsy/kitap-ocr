@@ -214,7 +214,7 @@ fun EditScreen(c: AppContainer, nav: NavController, bookId: Long) {
 }
 
 @Composable
-private fun Full(title: String, onClose: () -> Unit, action: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+internal fun Full(title: String, onClose: () -> Unit, action: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     BackHandler(onBack = onClose)
     run {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Column(Modifier.systemBarsPadding().imePadding()) {

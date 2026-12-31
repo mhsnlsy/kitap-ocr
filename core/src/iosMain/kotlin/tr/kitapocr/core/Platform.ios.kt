@@ -38,6 +38,20 @@ internal actual fun deflate(b: ByteArray): ByteArray = memScoped {
     } }
     deflateEnd(z.ptr); out.copyOf(n)
 }
+internal actual fun inflate(b: ByteArray, size: Int): ByteArray = memScoped {
+    val z = alloc<z_stream>(); z.zalloc = null; z.zfree = null; z.opaque = null; if (size == 0) return@memScoped ByteArray(0); if (b.isEmpty()) throw EpubError("bozuk")
+    check(inflateInit2_(z.ptr, -15, zlibVersion()?.toKString(), sizeOf<z_stream>().toInt()) == Z_OK)
+    val out = ByteArray(size); val n = b.usePinned { i -> out.usePinned { o ->
+        z.next_in = i.addressOf(0).reinterpret(); z.avail_in = b.size.convert(); z.next_out = o.addressOf(0).reinterpret(); z.avail_out = size.convert(); inflate(z.ptr, Z_FINISH); z.total_out.toInt() } }
+    inflateEnd(z.ptr); if (n != size) throw EpubError("bozuk"); out
+}
+class FileSource(path: String) : ByteSource {
+    private val f = platform.posix.fopen(path, "rb") ?: throw EpubError("bozuk")
+    override val size: Long
+    init { platform.posix.fseek(f, 0, platform.posix.SEEK_END); size = platform.posix.ftell(f) }
+    override fun read(at: Long, n: Int): ByteArray { if (at < 0 || n < 0 || at + n > size) throw EpubError("bozuk"); val b = ByteArray(n); if (n == 0) return b; platform.posix.fseek(f, at, platform.posix.SEEK_SET); val k = b.usePinned { platform.posix.fread(it.addressOf(0), 1u, n.convert(), f) }; if (k.toInt() != n) throw EpubError("bozuk"); return b }
+    fun close() { platform.posix.fclose(f) }
+}
 @kotlin.native.concurrent.ThreadLocal
 private object Slot { var v: String? = null }
 internal actual fun langSlot(): String? = Slot.v
