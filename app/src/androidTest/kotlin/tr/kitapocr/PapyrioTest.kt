@@ -139,7 +139,9 @@ class PapyrioTest {
         for ((file, turn) in listOf(0 to 0, 0 to 1, 0 to 2, 1 to 0, 1 to 2)) {
             val base = tr.kitapocr.core.PdfSheet(1, file, 0, turn); val mk = tr.kitapocr.core.PdfMark.place(.5, .6, .4, .1, s[file].turns[0] + turn, name); val sheet = base.copy(marks = listOf(mk))
             val f = t.write(s, listOf(listOf(sheet)), "imza").single(); val r = t.open(f, "i"); val img = r.render(0, 1000); val pre = t.preview(s, sheet, 1000)
-            for ((w, bm) in listOf("pdf" to img, "önizleme" to pre)) { fun at(u: Double, v: Double) = bm.getPixel((u * bm.width).toInt(), (v * bm.height).toInt()); assertTrue(at(.55, .65).let { android.graphics.Color.red(it) > 200 && android.graphics.Color.blue(it) < 80 }, "$w $file $turn sol"); assertTrue(at(.85, .65).let { android.graphics.Color.blue(it) > 200 && android.graphics.Color.red(it) < 80 }, "$w $file $turn sağ"); assertEquals(android.graphics.Color.WHITE, at(.85, .85), "$w $file $turn dış") }
+            for ((w, bm) in listOf("pdf" to img, "önizleme" to pre)) {
+                fun at(u: Double, v: Double) = bm.getPixel((u * bm.width).toInt(), (v * bm.height).toInt())
+                assertTrue(at(.55, .65).let { android.graphics.Color.red(it) > 200 && android.graphics.Color.blue(it) < 80 }, "$w $file $turn sol"); assertTrue(at(.85, .65).let { android.graphics.Color.blue(it) > 200 && android.graphics.Color.red(it) < 80 }, "$w $file $turn sağ"); assertEquals(android.graphics.Color.WHITE, at(.85, .85), "$w $file $turn dış") }
             assertEquals(listOf(if (file == 0) "Elma1" else "Armut1"), texts(f)); r.close()
         }
         s.forEach { it.close() }; t.deleteSignature()
