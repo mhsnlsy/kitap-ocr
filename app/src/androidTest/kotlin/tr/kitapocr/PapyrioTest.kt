@@ -80,7 +80,7 @@ class PapyrioTest {
         val ids = (1..6).map { n -> val b = android.graphics.Bitmap.createBitmap(600, 850, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }
             android.graphics.Canvas(b).drawText("$n", 220f, 500f, android.graphics.Paint().apply { textSize = 300f }); val f = File(app.cacheDir, "sec$n.png"); f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; assertNotNull(c.repo.importImage(id, Uri.fromFile(f))) }
         suspend fun left() = c.repo.pageList(id).map { it.id }
-        fun wait(d: String) = assertNotNull(dev.wait(Until.findObject(By.desc(d)), 15_000), d)
+        fun wait(d: String): androidx.test.uiautomator.UiObject2 { val o = dev.wait(Until.findObject(By.desc(d)), 15_000); if (o == null) { shot("48-yok"); java.io.ByteArrayOutputStream().also { dev.dumpWindowHierarchy(it) }.toString().chunked(3000).forEach { println("SONUC $it") }; error("bulunamadı: $d") }; return o }
         fun thumb(n: Int): androidx.test.uiautomator.UiObject2 { dev.findObject(By.scrollable(true))?.takeIf { dev.findObject(By.desc("Page $n")) == null }?.scroll(androidx.test.uiautomator.Direction.DOWN, 1f); return wait("Page $n") }
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); assertNotNull(dev.wait(Until.findObject(By.text("Select pages")), 60_000)).click(); Thread.sleep(2500)
         thumb(6); Thread.sleep(800); thumb(2).longClick(); assertNotNull(dev.wait(Until.findObject(By.text("1 selected")), 5000), "seçim açılmadı")

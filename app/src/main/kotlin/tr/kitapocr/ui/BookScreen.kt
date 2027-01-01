@@ -70,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -273,12 +274,12 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
             }
             itemsIndexed(pages, key = { _, p -> p.id }) { i, p ->
                 val on = chosen?.contains(p.id)
-                Card(Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = tx("Seç", "Select", "Seleccionar"), onLongClick = { toggle(p.id) }) { if (on != null) toggle(p.id) else nav.navigate("page/${p.id}") }.semantics { if (on != null) selected = on },
+                Card(Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = tx("Seç", "Select", "Seleccionar"), onLongClick = { toggle(p.id) }) { if (on != null) toggle(p.id) else nav.navigate("page/${p.id}") }.semantics { if (on != null) { selected = on; contentDescription = tx("Sayfa ${i + 1}", "Page ${i + 1}", "Página ${i + 1}") } },
                     border = if (on == true) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column {
                         val bmp by rememberBitmap(p.imagePath, 360)
                         Box(Modifier.fillMaxWidth().aspectRatio(0.72f)) {
-                            bmp?.let { Image(it.asImageBitmap(), tx("Sayfa ${i + 1}", "Page ${i + 1}", "Página ${i + 1}"), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                            bmp?.let { Image(it.asImageBitmap(), if (on != null) null else tx("Sayfa ${i + 1}", "Page ${i + 1}", "Página ${i + 1}"), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                             if (on != null) Icon(if (on) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, null, Modifier.align(Alignment.TopEnd).padding(6.dp).background(MaterialTheme.colorScheme.surface, CircleShape), tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         }
                         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
