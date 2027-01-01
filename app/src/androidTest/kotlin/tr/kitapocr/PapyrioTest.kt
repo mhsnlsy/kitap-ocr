@@ -85,7 +85,7 @@ class PapyrioTest {
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); assertNotNull(dev.wait(Until.findObject(By.text("Select pages")), 60_000)).click(); Thread.sleep(2500)
         thumb(6); Thread.sleep(800); thumb(2).longClick(); assertNotNull(dev.wait(Until.findObject(By.text("1 selected")), 5000), "seçim açılmadı")
         shot("40-uzun"); fun sel(n: Int) { val o = dev.wait(Until.findObject(By.text("$n selected")), 5000); if (o == null) shot("49-hata$n"); assertNotNull(o, "$n seçili olmadı") }
-        thumb(4).click(); sel(2); thumb(5).click(); sel(3); thumb(5).click(); assertNotNull(dev.wait(Until.findObject(By.text("2 selected")), 5000)); shot("41-secim")
+        thumb(4).click(); sel(2); thumb(5).click(); sel(3); shot("41-uc"); Thread.sleep(700); thumb(5).click(); sel(2); shot("41-secim")
         wait("Delete selected").click(); assertNotNull(dev.wait(Until.findObject(By.text("Delete 2 pages?")), 5000)); shot("42-onay"); dev.findObject(By.text("Cancel")).click(); Thread.sleep(600); assertEquals(6, left().size)
         wait("Delete selected").click(); assertNotNull(dev.wait(Until.findObject(By.text("Delete")), 5000)).click(); Thread.sleep(2500); shot("43-silindi"); assertEquals(listOf(ids[0], ids[2], ids[4], ids[5]), left()); assertNotNull(c.repo.getBook(id))
         // geri tuşu seçimi kapatır, kitaptan çıkmaz
