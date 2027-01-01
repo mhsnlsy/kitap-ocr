@@ -16,8 +16,8 @@ class TextLine(val xs: FloatArray, val ys: FloatArray, val thick: Float) {
 }
 
 object LineTracer {
-    /** Satırları harita bileşenlerinden izler; koordinatlar [imgW]×[imgH] görüntüsündedir. */
-    fun trace(m: TextMap, imgW: Int, imgH: Int, thresh: Float = 0.3f): List<TextLine> {
+    /** Satırları harita bileşenlerinden izler; koordinatlar [imgW]×[imgH] görüntüsündedir. [short]: tek hecelik kırıntılar da gelir. */
+    fun trace(m: TextMap, imgW: Int, imgH: Int, thresh: Float = 0.3f, short: Boolean = false): List<TextLine> {
         val w = m.width; val h = m.height; val sx = imgW.toFloat() / w; val sy = imgH.toFloat() / h
         val seen = BooleanArray(w * h); val stack = IntArray(w * h); val comp = IntArray(w * h)
         val sum = FloatArray(w); val wt = FloatArray(w); val cnt = IntArray(w)
@@ -37,11 +37,11 @@ object LineTracer {
                 }
             }
             val len = xb - xa + 1
-            if (n < 20 || len < 8) continue
+            if (n < 20 || len < (if (short) 4 else 8)) continue
             for (x in xa..xb) { sum[x] = 0f; wt[x] = 0f; cnt[x] = 0 }
             for (k in 0 until n) { val p = comp[k]; val y = p / w; val x = p - y * w; sum[x] += y * m.prob[p]; wt[x] += m.prob[p]; cnt[x]++ }
             val thick = (xa..xb).map { cnt[it] }.sorted()[len / 2].toFloat()
-            if (len < 2.5f * thick) continue
+            if (!short && len < 2.5f * thick) continue
             val xs = FloatArray(len); val ys = FloatArray(len)
             for (x in xa..xb) { xs[x - xa] = (x + 0.5f) * sx; ys[x - xa] = (sum[x] / wt[x] + 0.5f) * sy }
             out += TextLine(xs, ys, thick * sy)
@@ -168,6 +168,67 @@ object PagePrep {
         }
         return out
     }
+
+    // ------------------------------------------------------------------ yandaki sayfa
+
+    /** Fotoğrafa yandan giren komşu sayfa: [split] çizgisinin [right] yanındaki sayfa okunacak olandır. */
+    class Neighbour(val split: Split, val right: Boolean)
+
+    /**
+     * Tek sayfa çekilirken kenardan görünen komşu sayfanın satır uçlarını bulur. Kırıntılar fotoğrafın kenarında kesilir ve asıl metinden
+     * boş bir şeritle ayrılır; kenar notu, madde numarası ve tablo sütunu kenara değmediği için korunur. Emin olunmazsa boş döner.
+     */
+    fun findNeighbours(img: RasterImage, map: TextMap): List<Neighbour> {
+        val W = img.width; val H = img.height
+        val all = LineTracer.trace(map, W, H, short = true); val long = all.filter { it.right - it.left > W * 0.25f }
+        if (long.size < 4) return emptyList()
+        val ts = long.map { it.thick }.sorted()[long.size / 2]; val use = all.filter { it.thick in ts * 0.35f..ts * 3f }
+        return listOf(true, false).mapNotNull { r -> neighbour(use, ts, W, H, r)?.let { Neighbour(it, r) } }
+    }
+
+    private fun neighbour(use: List<TextLine>, ts: Float, W: Int, H: Int, right: Boolean): Split? {
+        // Sağdaki komşu için görüntü aynadan okunur: kırıntı hep solda
+        class L(val a: Float, val b: Float, val y: Float, val ya: Float, val yb: Float)
+        val ls = use.map { if (right) L(it.left, it.right, it.midY, it.ys.first(), it.ys.last()) else L(W - it.right, W - it.left, it.midY, it.ys.last(), it.ys.first()) }
+        val my = H / 2f; val step = max(2f, ts / 6); val n = (W * 0.45f / step).toInt()
+        var best: FloatArray? = null
+        for (k in -16..16) {
+            val s = k * 0.01f; val cover = IntArray(n + 1)
+            for (l in ls) { // her uç kendi yüksekliğinde, çizgiye göre kaydırılmış
+                val a = l.a - s * (l.ya - my); val b = l.b - s * (l.yb - my)
+                for (i in max(0, (a / step).toInt())..min(n, (b / step).toInt())) cover[i]++
+            }
+            val allow = max(1, ls.size / 25); var i = 0
+            while (i <= n) {
+                if (cover[i] > allow) { i++; continue }
+                var j = i; while (j < n && cover[j + 1] <= allow) j++
+                if (i > 0 && j < n) {
+                    val w = (j - i + 1) * step; val x = (i + j + 1) / 2f * step
+                    val strip = ls.filter { it.b - s * (it.yb - my) < x }; val body = ls.filter { it.a - s * (it.ya - my) >= x }
+                    if (w >= ts * 0.8f && strip.size >= 4 && body.size >= 4) {
+                        val cut = strip.count { it.a <= ts * 1.3f }; val sw = strip.map { it.b - it.a }.sorted().let { it[it.size * 3 / 4] }; val bw = body.map { it.b - it.a }.sorted().let { it[it.size * 3 / 4] }
+                        val sh = strip.maxOf { it.y } - strip.minOf { it.y }; val bh = body.maxOf { it.y } - body.minOf { it.y }
+                        if (cut >= strip.size * 0.6f && cut >= 4 && sw < bw * (if (cut >= strip.size * 0.8f) 0.78f else 0.6f) && sh >= bh * 0.12f && (best == null || w > best[0])) best = floatArrayOf(w, x, s)
+                    }
+                }
+                i = j + 1
+            }
+        }
+        val (_, x, s) = best ?: return null
+        return if (right) Split(x - s * my, s) else Split(W - x + s * my, -s)
+    }
+
+    /** Komşu sayfaları atar: çizginin ötesi kesilir, eğik kalan üçgen cilt kenarının rengiyle doldurulur. Asıl sayfadan hiçbir şey kesilmez. */
+    fun dropNeighbours(img: RasterImage, map: TextMap): RasterImage = findNeighbours(img, map).fold(img to 0) { (cur, off), nb ->
+        val s = Split(nb.split.a - off, nb.split.b); val w = cur.width; val h = cur.height; val e = listOf(s.at(0f), s.at(h - 1f))
+        val x0 = if (nb.right) e.min().toInt().coerceIn(0, w - 2) else 0; val x1 = if (nb.right) w else e.max().toInt().coerceIn(1, w - 1) + 1
+        val out = cur.crop(x0, 0, x1, h); val ow = out.width
+        for (y in 0 until h) {
+            val c = (s.at(y.toFloat()).toInt() - x0).coerceIn(0, ow - 1); val src = (y * ow + c) * 3
+            for (x in if (nb.right) 0 until c else c + 1 until ow) { val d = (y * ow + x) * 3; for (q in 0..2) out.rgb[d + q] = out.rgb[src + q] }
+        }
+        out to off + x0
+    }.first
 
     // ------------------------------------------------------------------ birleşik temizlik
 

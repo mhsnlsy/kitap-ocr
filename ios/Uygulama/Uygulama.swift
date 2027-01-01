@@ -174,13 +174,14 @@ struct AyarGorunumu: View {
     @AppStorage("yon") private var yon = true
     @AppStorage("duz") private var duz = true
     @AppStorage("ayir") private var ayir = true
+    @AppStorage("komsu") private var komsu = true
     @AppStorage("parmak") private var parmak = true
     @AppStorage("numara") private var numara = true
     @AppStorage("motor") private var motor = 0
     var body: some View {
         NavigationView {
             Form {
-                Section { Toggle(tx("Kıvrık sayfayı düzleştir", "Flatten curved pages", "Aplanar páginas curvas"), isOn: $duz); Toggle(tx("Çift sayfayı ayır", "Split into two pages", "Dividir en dos páginas"), isOn: $ayir); Toggle(tx("Parmağı sil", "Remove fingers", "Quitar los dedos"), isOn: $parmak); Toggle(tx("Yan çekilen sayfayı çevir", "Turn sideways pages", "Girar las páginas de lado"), isOn: $yon); Toggle(tx("Sayfa numaralarını metne alma", "Leave page numbers out of the text", "Dejar los números de página fuera del texto"), isOn: $numara) }
+                Section { Toggle(tx("Kıvrık sayfayı düzleştir", "Flatten curved pages", "Aplanar páginas curvas"), isOn: $duz); Toggle(tx("Çift sayfayı ayır", "Split into two pages", "Dividir en dos páginas"), isOn: $ayir); Toggle(tx("Yandaki sayfayı yok say", "Ignore the facing page", "Ignorar la página de al lado"), isOn: $komsu); Toggle(tx("Parmağı sil", "Remove fingers", "Quitar los dedos"), isOn: $parmak); Toggle(tx("Yan çekilen sayfayı çevir", "Turn sideways pages", "Girar las páginas de lado"), isOn: $yon); Toggle(tx("Sayfa numaralarını metne alma", "Leave page numbers out of the text", "Dejar los números de página fuera del texto"), isOn: $numara) }
                     header: { Text(tx("Sayfa", "Page", "Página")) } footer: { Text(tx("Özgün fotoğraf değişmez. Parmağın altında kalan yazı geri gelmez.", "The original photo is never changed. Text under a finger cannot be recovered.", "La foto original nunca se modifica. El texto que hay bajo un dedo no se puede recuperar.")) }
                 Section { Picker(tx("Okuma", "Reading", "Leyendo"), selection: $motor) { Text(tx("En doğru", "Most accurate", "El más preciso")).tag(0); Text(tx("Hızlı", "Fast", "Rápida")).tag(1) }.pickerStyle(.segmented) }
                     footer: { Text(tx("En doğru: iki motor birlikte okur, Türkçe harfler sözlükle denetlenir. Hızlı: tek motor; eski telefonlarda süreyi kısaltır.", "Most accurate: two engines read together and words are checked against a dictionary. Fast: one engine; quicker on older phones.", "El más preciso: dos motores leen juntos y las palabras se comprueban con un diccionario. Rápido: un solo motor; más ágil en teléfonos antiguos.")) }

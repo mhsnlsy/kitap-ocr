@@ -65,6 +65,7 @@ final class Motor: ObservableObject {
         // elle düzeltilmiş metin iki sayfayı birden kapsar; o sayfa bölünmez
         let ayir: Int32 = s.yari != nil || s.duzeltilmis != nil ? 1 : (s.ayirma != 0 ? Int32(s.ayirma) : (Ayarlar.ayir ? 0 : 1))
         let duz = Ayarlar.duz && s.duzlestirme, parmak = Ayarlar.parmak && s.duzlestirme, yon = Ayarlar.yon && !s.elleDondu && s.yari == nil
+        let komsu = Ayarlar.komsu && s.duzlestirme && s.yari == nil
         let numara = Ayarlar.numara, mod = Int32(Ayarlar.motor)
         let belge = kitap.belgeMi; let otomatik = kitap.dilOtomatik; var dil = kitap.kitapDili
         kuyruk.async {
@@ -76,7 +77,7 @@ final class Motor: ObservableObject {
                     let yatay = (Goruntu.oku(kaynak, kenar: 64)).map { $0.width > $0.height } ?? false
                     guard let g = Goruntu.oku(kaynak, kenar: ayir != 1 && yatay || belge || s.kirpma != nil ? (eski ? 3000 : 3800) : (eski ? 2200 : 2800)), var ham = Goruntu.ham(g, m) else { throw Hata.goruntu }
                     if s.ceyrek != 0 { ham = IosCore.shared.rotated(img: ham, quarters: Int32(s.ceyrek)) }
-                    let h = try m.prepare(src: ham, orient: yon, spread: ayir, flatten: duz, finger: parmak, doc: belge, crop: s.kirpma)
+                    let h = try m.prepare(src: ham, orient: yon, spread: ayir, flatten: duz, finger: parmak, doc: belge, crop: s.kirpma, alone: komsu)
                     let resimler = h.images.compactMap { Goruntu.resim($0) }
                     guard resimler.count == h.images.count else { throw Hata.goruntu }
                     let veriler = resimler.map { $0.jpegData(compressionQuality: 0.9) ?? Data() }

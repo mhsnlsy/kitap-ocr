@@ -64,6 +64,16 @@ class PapyrioTest {
     }
 
     /** Kamera ekranı belge kipinde açılır ve çeker (emülatörün yapay kamerası). */
+    /** Kenardan görünen komşu sayfa metne karışmaz, sayfa ikiye de bölünmez; seçenek kapatılabilir. */
+    @Test fun t9_facingPage() = runBlocking<Unit> {
+        val c = app.container; val id = c.repo.createBook("Komsu", "", "", "", "tr"); val f = File(app.cacheDir, "komsu.jpg"); ins.context.assets.open("komsu.jpg").use { i -> f.outputStream().use { i.copyTo(it) } }
+        c.prefs.dropNeighbour = true; val pid = assertNotNull(c.repo.importImage(id, Uri.fromFile(f)))
+        val a = c.runner.process(pid, EngineChoice.HYBRID).getOrThrow().effectiveText; println("SONUC komsu ${a.length}: ${a.take(160)}"); assertEquals(1, c.repo.pageList(id).size)
+        assertTrue(a.trimStart().startsWith("Çanakkale Boğazı'ndaki savunma hattı, 1915"), a)
+        c.prefs.dropNeighbour = false; c.prefs.splitSpread = false; val b = c.runner.process(pid, EngineChoice.HYBRID).getOrThrow().effectiveText; c.prefs.dropNeighbour = true; c.prefs.splitSpread = true; c.runner.releaseEngines()
+        println("SONUC komsu kapali ${b.length}"); assertTrue(b.length > a.length + 60, b); c.repo.pageList(id).forEach { c.repo.deletePage(it.id) }
+    }
+
     @Test fun t4_documentCamera() {
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         dev.wait(Until.findObject(By.text("Scan a single page")), 60_000).click(); val b = assertNotNull(dev.wait(Until.findObject(By.text("Capture now").enabled(true)), 40_000), "kamera açılmadı"); Thread.sleep(6000); shot("9-kamera")

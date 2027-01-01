@@ -47,7 +47,7 @@ class IosEngine(net: NativeNet, private val tess: NativeTess) {
 
     /** [spread]: 0 otomatik, 1 hiç ayırma, 2 mutlaka ayır. */
     @Throws(Throwable::class)
-    fun prepare(src: RasterImage, orient: Boolean, spread: Int, flatten: Boolean, finger: Boolean, doc: Boolean, crop: String?): PreparedPages {
+    fun prepare(src: RasterImage, orient: Boolean, spread: Int, flatten: Boolean, finger: Boolean, doc: Boolean, crop: String?, alone: Boolean): PreparedPages {
         var img = src; var q = 0
         if (orient) { val m = 1600f / maxOf(img.width, img.height); val small = if (m < 1) img.resize((img.width * m).toInt(), (img.height * m).toInt()) else img
             q = Orientation.detect(paddle, small).quarters; if (q != 0) img = Orientation.rotateCw(img, q) }
@@ -57,7 +57,10 @@ class IosEngine(net: NativeNet, private val tess: NativeTess) {
             val e = Quad.decode(crop) ?: DocBounds.detect(img, LineTracer.trace(map!!, img.width, img.height))
             if (e != null) { used = e.encode(); map = null; img = DocBounds.rectify(img, e, 3200); map = paddle.textMap(img, 1600) } else lost = true
         }
-        val s = if (spread == 1 || doc || cutting) null else PagePrep.findSplit(img, map!!) ?: if (spread == 2) PagePrep.middle(img) else null
+        // kenardan görünen komşu sayfa; "ikiye ayır" denmişse aranmaz
+        var single = false
+        if (alone && spread != 2 && !doc && !cutting) { val one = PagePrep.dropNeighbours(img, map!!); if (one !== img) { img = one; map = paddle.textMap(img, 1600); single = true } }
+        val s = if (spread == 1 || doc || cutting || single) null else PagePrep.findSplit(img, map!!) ?: if (spread == 2) PagePrep.middle(img) else null
         val parts = if (s == null) listOf(img) else { map = null; listOf(PagePrep.half(img, s, false), PagePrep.half(img, s, true)) }
         val notes = ArrayList<String>()
         val out = parts.map { p ->

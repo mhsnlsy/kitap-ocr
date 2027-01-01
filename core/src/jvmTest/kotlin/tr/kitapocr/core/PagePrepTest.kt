@@ -60,6 +60,24 @@ class PagePrepTest {
         assertTrue(bad.isEmpty(), bad.joinToString("\n"))
     }
 
+    /** Kadraja taşan komşu sayfa atılır, kenar notu ve tablo kalır (scripts/gen_neighbour.py). KITAPOCR_YAN klasörü verilmezse atlanır. */
+    @Test fun neighbours() {
+        val d = System.getenv("KITAPOCR_YAN").orEmpty(); if (d.isEmpty() || models.isEmpty()) { println("[atlandı] KITAPOCR_YAN verilmedi"); return }
+        val only = System.getenv("KITAPOCR_ONLY").orEmpty(); val read = System.getenv("KITAPOCR_OKU").orEmpty() == "1"
+        val ocr = PaddleOcr("$models/PP-OCRv6_det_small.onnx", "$models/PP-OCRv6_rec_small.onnx", threads = 4); val bad = ArrayList<String>()
+        for (f in File(d).listFiles { x -> x.name.endsWith(".jpg") && only in x.name }!!.sortedBy { it.name }) {
+            val n = f.name.removeSuffix(".jpg"); val img = load(f); val map = ocr.textMap(img, 1600); val nb = PagePrep.findNeighbours(img, map)
+            val ok = if (n.startsWith("yok")) nb.isEmpty() else nb.size == 1 && ("sag" !in n || !nb[0].right) && ("sol" !in n || nb[0].right)
+            var cer = ""
+            if (!n.startsWith("yok")) { val out = PagePrep.dropNeighbours(img, map); save(out, "yan_$n.jpg")
+                if (read) { fun t(p: RasterImage): String { val c = PagePrep.clean(p, ocr.textMap(p, 1600)) { ocr.textMap(it, 1600) }; return ocr.recognize(c.image).text }
+                    val a = t(img); val b = t(out); File(this.out, "yan_$n.once.txt").writeText(a); File(this.out, "yan_$n.txt").writeText(b)
+                    File(d, "$n.txt").takeIf { it.exists() }?.readText()?.let { r -> val ca = TextMetrics.evaluate(r, a).cer; val cb = TextMetrics.evaluate(r, b).cer; cer = " CER %.4f -> %.4f".format(ca, cb); if (cb > 0.03) bad += "$n: okuma $cb" } } }
+            println("YAN $n ${if (ok) "tamam" else "YANLIS"} ${nb.map { (if (it.right) "sol" else "sag") + " x=%.3f b=%.2f".format(it.split.at(img.height / 2f) / img.width, it.split.b) }}$cer"); if (!ok) bad += n
+        }
+        ocr.close(); assertTrue(bad.isEmpty(), bad.joinToString("\n"))
+    }
+
     /** Düz sayfalar: bölünmez, parmak sanılmaz, okuma bozulmaz. */
     @Test fun plainPagesUntouched() {
         val pages = System.getProperty("kitapocr.pages").orEmpty(); if (pages.isEmpty() || models.isEmpty()) return

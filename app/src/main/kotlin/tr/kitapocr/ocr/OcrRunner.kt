@@ -156,7 +156,9 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
         // elle düzeltilmiş metin iki sayfayı birden kapsar; bölünürse sağ sayfa iki kez çıkardı
         val maySplit = !doc && !crop && p.basePath == null && p.spreadMode != 1 && p.correctedText == null && !isCover && (prefs.splitSpread || p.spreadMode == 2)
         val flat = prefs.flatten && !p.cleanOff; val finger = prefs.removeFinger && !p.cleanOff
-        if (!maySplit && !flat && !finger && !crop) { repo.setCleaned(id, null, null); return }
+        // "İkiye ayır" denmişse ya da sayfa zaten ayrılmışsa komşu aranmaz
+        val alone = prefs.dropNeighbour && !p.cleanOff && !doc && !crop && p.basePath == null && p.spreadMode != 2 && !isCover
+        if (!maySplit && !flat && !finger && !crop && !alone) { repo.setCleaned(id, null, null); return }
         val turned = p.rotation % 180 != 0
         // yatay fotoğraf çift sayfa olabilir: yarılar yeterli çözünürlükte kalsın
         val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -173,7 +175,11 @@ class OcrRunner(private val ctx: Context, private val repo: Repository, private 
                 if (p.crop == null) repo.mutatePage(id) { cur -> if (cur.rotation == p.rotation && cur.crop == null) cur.copy(crop = q.encode()) else cur }
             } else lost = true
         }
-        if (maySplit) {
+        if (alone) {
+            val one = tr.kitapocr.core.PagePrep.dropNeighbours(img, map)
+            if (one !== img) { img = one; map = engines.paddle().textMap(img, MAP_SIDE); cut = true }
+        }
+        if (maySplit && !(alone && cut)) {
             val s = tr.kitapocr.core.PagePrep.findSplit(img, map) ?: if (p.spreadMode == 2) tr.kitapocr.core.PagePrep.middle(img) else null
             if (s != null) {
                 val l = tr.kitapocr.core.PagePrep.half(img, s, right = false); val r = tr.kitapocr.core.PagePrep.half(img, s, right = true)

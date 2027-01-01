@@ -108,6 +108,15 @@ final class UctanUcaTest: XCTestCase {
         Depo.ortak.dondur(k.id, s, 1); Depo.ortak.dondur(k.id, s, -1); let c = IosCore.shared.corners(crop: Depo.ortak.sayfa(k.id, s)!.kirpma).map { $0.doubleValue }; XCTAssertLessThan(zip(b, c).map { abs($0 - $1) }.max()!, 0.001)
     }
 
+    /// Kenardan görünen komşu sayfa metne karışmaz, sayfa ikiye de bölünmez; seçenek kapatılabilir.
+    func testKomsuSayfa() throws {
+        Ayarlar.kur(); defer { UserDefaults.standard.removeObject(forKey: "komsu") }
+        let k = Kitap(ad: "Komşu"); Depo.ortak.ekle(k); defer { Depo.ortak.sil(k.id) }; let ref = try String(contentsOf: yol("komsu.txt"), encoding: .utf8)
+        let s = try XCTUnwrap(Depo.ortak.sayfaEkle(k.id, Data(contentsOf: yol("komsu.jpg")))); XCTAssertEqual(try oku(k.id, s).count, 1)
+        let c = cer(ref, Depo.ortak.sayfa(k.id, s)!.metin); print("SONUC komşu CER=\(c)"); XCTAssertLessThan(c, 0.02)
+        UserDefaults.standard.set(false, forKey: "komsu"); _ = try oku(k.id, s); let c2 = cer(ref, Depo.ortak.sayfa(k.id, s)!.metin); print("SONUC komşu kapalı CER=\(c2)"); XCTAssertGreaterThan(c2, 0.05)
+    }
+
     /// "Hızlı" seçeneği: tek motor da kabul edilir doğrulukta olmalı.
     func testHizli() throws {
         Ayarlar.kur(); UserDefaults.standard.set(1, forKey: "motor"); defer { UserDefaults.standard.removeObject(forKey: "motor") }

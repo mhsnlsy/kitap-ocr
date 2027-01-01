@@ -50,6 +50,10 @@ Android testleri (Room/SQLite, Robolectric): `./gradlew :app:testDebugUnitTest`
 - EPUB'lar EPUBCheck'ten geçer; gerçek okuyucularda metin seçimi/arama davranışı denenmedi.
 - Aranabilir PDF'de `pdftotext -layout` bazı sözcükler arasında boşluk bırakabilir.
 
+## 1.14.0: yandaki sayfa
+
+Tek sayfa çekilirken kenardan görünen komşu sayfanın satır uçları okunmaz (`PagePrep.findNeighbours`). Kırıntılar fotoğrafın kenarında kesiliyorsa, asıl metinden boş bir şeritle ayrılıyorsa ve satırları belirgin kısaysa o taraf düzleştirmeden önce atılır; kenar notu, madde numarası, tablo ve çift sayfa korunur. Ayarlar'dan kapatılabilir; "Düzleştirmeyi kapat" tek sayfada da kapatır. Deneme: `scripts/gen_spread.py` + `scripts/gen_neighbour.py`, sonra `KITAPOCR_YAN` ile `PagePrepTest.neighbours`.
+
 ## 1.6.0: kıvrık sayfa, çift sayfa, parmak
 
 - `core/PagePrep.kt`: metin tespit haritasından satır izleme (`LineTracer`), silindirik sayfa modeliyle düzleştirme (`Dewarp`), çift sayfa ayırma (`PagePrep.findSplit`), kenardan giren parmağı kapatma (`FingerRemover`). Hepsi türev kopyada çalışır; özgün fotoğraf değişmez.
