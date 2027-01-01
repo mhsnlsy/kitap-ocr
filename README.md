@@ -69,3 +69,5 @@ Android testleri (Room/SQLite, Robolectric): `./gradlew :app:testDebugUnitTest`
 ## Dipnot kuralı (1.6.1)
 
 EPUB'da her dipnot gönderildiği bölümün dosyasında, `aside epub:type="footnote"` olarak ve iki yönlü bağlı durur. Kindle, Apple Books ve Papyrio notu ancak bu düzende okunan sayfada pencere olarak açar. Kitap sonunda ayrı not dosyası üretilmez; `FootnoteTest.assertPopups` bunu denetler.
+
+Yıldızlı (`*`, `**`, `†`) notlar punto farkı aranmadan, aynı işaret üstteki metinde bir sözcüğe bitişikse bağlanır ve işaretini korur (1.13.1). Dipnot çizgisinin Tesseract'ta harfe dönüşmesini `HybridMerge.isPhantom`, yarım okunmuş sözcüğün doğrusunu örtmesini `HybridMerge.hides` önler. 1.13.1'den önce okunmuş sayfada çizgi harfleri kalmışsa sayfa yeniden okunmalıdır.

@@ -127,6 +127,43 @@ class FootnoteTest {
         assertTrue("ele aldı ve <span" in x && "</span>belgeleri karşılaştırdı" in x, x) // araya dipnot girmez
         assertPopups(m, 3)
     }
+    /** Yıldızlı not gövdeyle aynı puntoda bile bağlanır; numaralı notların numarasını bozmaz. */
+    @Test fun starNotesAreLinked() {
+        val star = arrayOf(body("Eskişehir'e varamadık, bu geceyi Lefke'de* geçireceğiz, diyordu.", .6f), body("İnşallah her işleri rast gider ve yarın biter.", .7f), body("* Bilecik il sınırları içinde yer alan Osmaneli'nin eski", .9f), body("adı.", .925f))
+        val b = BookCompiler.compile(meta, listOf(pg(*star), pg(body("Ertesi gün kasabada* yine durdular ve beklediler orada.", .2f), body("Yola çıkınca.¹ Hava açıktı ve herkes buna sevindi.", .23f), small("* Bugünkü adı başkadır ve kimse bilmez.", .8f), small("1 Bkz. gazeteler ve hatıralar.", .82f))))
+        assertEquals(listOf("* Bilecik il sınırları içinde yer alan Osmaneli'nin eski adı.", "* Bugünkü adı başkadır ve kimse bilmez.", "1 Bkz. gazeteler ve hatıralar."), b.notes.map { "${it.label} ${it.text}" })
+        assertTrue(b.notes.all { it.linked }); val m = epub(b); assertPopups(m, 3); val x = m.values.joinToString("")
+        assertTrue("Lefke'de<a class" in x.replace("&apos;", "'").replace("&#39;", "'") && ">*</a> Bilecik" in x, x)
+        // düzenleme ekranında metin değişince bağ kopmaz
+        val e = EditBook.of(b, emptyList()); val p = e.sections.flatMap { it.blocks }.first { "Lefke" in it.text }
+        assertTrue("Lefke'de* geç" in e.display(p)); val e2 = e.setText(p.id, e.display(p).replace("geceyi", "akşamı")); assertEquals(3, e2.notes.size); assertEquals(1, e2.notesOf(e2.block(p.id)!!).size)
+        val t = e2.noteToText(e2.notesOf(e2.block(p.id)!!)[0].id); assertEquals(2, t.notes.size)
+    }
+    @Test fun starsWithoutReferenceStayInText() {
+        fun paras(vararg w: List<WordBox>) = BookCompiler.compile(meta, listOf(pg(*w)))
+        val list = paras(body("Yanına alacağın şeyler şunlardır, iyi düşün taşın.", .5f), body("* Bir battaniye ile kalın bir çift çorap al.", .6f), body("* Bir de el feneri ve yedek pil bulundur.", .63f))
+        assertTrue(list.notes.isEmpty()); assertTrue(paras(body("Gece böyle bitti ve kimse uyuyamadı o evde.", .5f), body("* * *", .6f), body("Sabah olunca yola çıktılar ve hiç konuşmadılar.", .7f)).notes.isEmpty())
+        val mid = paras(body("O geceyi Lefke'de* geçirdiler ve çok üşüdüler orada.", .42f), body("* Osmaneli'nin eski adı olarak bilinir hep.", .5f), body("Ertesi sabah yola koyuldular ve dağları aştılar.", .6f), body("Akşama doğru şehre vardılar ve dinlendiler.", .63f))
+        assertTrue(mid.sections.flatMap { it.blocks }.filterIsInstance<Block.Para>().any { "Ertesi sabah" in it.text })
+    }
+    /** Dipnot çizgisi Tesseract'ta harfe dönüşür; Paddle'ın not kutusuna değse de metne girmez. */
+    @Test fun footnoteRuleIsNotText() {
+        var k = 0; fun row(t: String, y: Float, h: Float, c: Float, b: Int): List<WordBox> { var x = .05f; val id = k++; return t.split(' ').map { w -> WordBox(w, x, y, w.length * .012f, h, c, id, b).also { x += (w.length + 1) * .012f } } }
+        val lines = listOf("Yarın sefer kaldığı yerden devam edecek ve bitecek.", "İnşallah her işleri rast gider de dönerler.", "Bu geceyi Lefke'de* geçireceğiz, diyordu telgrafta.")
+        val p = lines.flatMapIndexed { i, t -> row(t, .7f + i * .03f, .022f, .97f, 0) } + row("* Bilecik il sınırları içinde yer alan", .92f, .03f, .95f, 1)
+        val t = lines.flatMapIndexed { i, s -> row(s, .7f + i * .03f, .02f, .95f, 0) } + row("ZE TE SARE NE SEA A", .915f, .008f, .82f, 1) + row("* Bilecik il sınırları içinde yer alan", .925f, .02f, .95f, 2)
+        val m = HybridMerge.merge(OcrPageResult("T", "tur", 1000, 1500, t, 0), OcrPageResult("P", "tur", 1000, 1500, p, 0)).words.joinToString(" ") { it.text }
+        assertTrue("SARE" !in m && "ZE" !in m, m); assertTrue("Bilecik il sınırları içinde yer alan" in m && "Yarın sefer" in m, m)
+    }
+    /** Tesseract'ın yarım ya da çöp okuduğu yerde Paddle'ın sözcüğü kaybolmaz; ikisi boşlukta ayrılıyorsa Tesseract'a dokunulmaz. */
+    @Test fun halfReadWordsDoNotHideGoodOnes() {
+        fun w(t: String, x: Float, y: Float, ww: Float, c: Float, l: Int, h: Float = .02f) = WordBox(t, x, y, ww, h, c, l, 0)
+        val same = (0..19).map { w("yolda", .1f + it % 5 * .12f, .1f + it / 5 * .04f, .08f, .95f, it / 5) }
+        val p = same + listOf(w("İnşallah", .1f, .5f, .12f, .93f, 5), w("gider.", .24f, .5f, .06f, .97f, 5), w("rağmen", .17f, .6f, .08f, 1f, 6), w("geldi.", .27f, .6f, .06f, .99f, 6), w("evde", .1f, .7f, .08f, .95f, 7))
+        val t = same + listOf(w("lah", .18f, .5f, .04f, .97f, 5), w("gider.", .24f, .5f, .06f, .95f, 5), w("helin", .1f, .6f, .12f, .23f, 6, .05f), w("geldi.", .27f, .6f, .06f, .95f, 6), w("ev", .1f, .7f, .035f, .95f, 7), w("de", .145f, .7f, .035f, .95f, 7))
+        val m = HybridMerge.merge(OcrPageResult("T", "tur", 1000, 1500, t, 0), OcrPageResult("P", "tur", 1000, 1500, p, 0)).words.joinToString(" ") { it.text }
+        assertTrue(m.endsWith("İnşallah gider. rağmen geldi. ev de"), m)
+    }
     @Test fun repeatedNumbersAreRenumberedPerChapter() {
         fun p(t: String) = pg(body("$t anlatılan olaylar burada sona erdi.¹ Sonra yeni dönem", .2f), body("başladı ve herkes buna kısa sürede alıştı gitti.", .23f), small("1 $t için ayrıntılı kaynakçaya bakınız.", .85f))
         assertEquals(listOf("1", "2"), BookCompiler.compile(meta, listOf(p("Birincide"), p("İkincide"))).notes.map { it.label })

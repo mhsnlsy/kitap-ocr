@@ -154,7 +154,7 @@ struct Duzenle: View {
     @ViewBuilder private func satir(_ l: EditLine) -> some View {
         let secili = arama && !m.bulunan.isEmpty && m.bulunan[min(sira, m.bulunan.count - 1)] == l.block
         Group {
-            if l.note != 0 { (Text(l.label + ".  ").bold() + Text(isaretli(l.text))).font(.system(.footnote, design: .serif)).frame(maxWidth: .infinity, alignment: .leading) }
+            if l.note != 0 { (Text(l.label + (Int(l.label) == nil ? "  " : ".  ")).bold() + Text(isaretli(l.text))).font(.system(.footnote, design: .serif)).frame(maxWidth: .infinity, alignment: .leading) }
             else if l.block == 0 { Text(l.text).font(.subheadline.weight(.semibold)).foregroundColor(Renk.vurgu).padding(.top, 18).frame(maxWidth: .infinity, alignment: .leading) }
             else if l.kind == .chapter { Text(isaretli(l.text)).font(.system(.title2, design: .serif).bold()).multilineTextAlignment(.center).padding(.top, 24).padding(.bottom, 8).frame(maxWidth: .infinity) }
             else if l.kind == .heading { Text(isaretli(l.text)).font(.system(.headline, design: .serif)).multilineTextAlignment(.center).padding(.top, 10).frame(maxWidth: .infinity) }

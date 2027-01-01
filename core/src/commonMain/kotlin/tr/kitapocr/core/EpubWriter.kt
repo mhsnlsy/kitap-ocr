@@ -220,7 +220,7 @@ $body</body></html>
             b.append("</section>\n")
             // tek paragraf: Kindle penceresi yalnız ilk paragrafı gösterir
             here.forEachIndexed { k, id -> val n = notes.getValue(id)
-                b.append("<aside id=\"n$id\" class=\"note${if (k == 0) " first" else ""}\" epub:type=\"footnote\" role=\"doc-footnote\"><p><a role=\"doc-backlink\" href=\"#r$id\">${xmlEscape(n.label)}.</a> ").append(xmlEscape(n.text)).append("</p></aside>\n") }
+                b.append("<aside id=\"n$id\" class=\"note${if (k == 0) " first" else ""}\" epub:type=\"footnote\" role=\"doc-footnote\"><p><a role=\"doc-backlink\" href=\"#r$id\">${xmlEscape(Footnotes.lead(n.label))}</a> ").append(xmlEscape(n.text)).append("</p></aside>\n") }
             here.clear()
             zip.putDeflated("OEBPS/" + name(i), doc(s.title, b.toString()))
             if (part.first) nav.append("<li><a href=\"${name(i)}\">").append(xmlEscape(s.title)).append("</a>").append(if (subs.isEmpty()) "" else "<ol>\n$subs</ol>").append("</li>\n")

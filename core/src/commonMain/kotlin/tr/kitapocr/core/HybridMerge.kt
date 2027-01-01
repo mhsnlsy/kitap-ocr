@@ -30,6 +30,37 @@ object HybridMerge {
         return w.conf < 0.8f || word < 3 && w.conf < 0.92f
     }
 
+    /**
+     * Dipnot çizgisi ya da arkadan geçen yazı, altındaki satırın tespit kutusuna değdiğinde [isShadow] elemez ("ZE TE SARE NE SEA A").
+     * Düşük güvenli satırın hiçbir sözcüğünü Paddle aynı yerde görmemişse satır atılır; orada gerçek yazı varsa Paddle'ınki kalır.
+     */
+    private fun isPhantom(l: List<WordBox>, paddle: List<WordBox>): Boolean {
+        val mean = l.map { it.conf }.average(); if (mean >= 0.85) return false
+        fun key(t: String) = BookCompiler.fold(t).replace(" ", "")
+        var off = true
+        for (w in l) for (p in paddle) {
+            if (minOf(w.x + w.w, p.x + p.w) <= maxOf(w.x, p.x)) continue
+            val dy = kotlin.math.abs(w.y + w.h / 2 - p.y - p.h / 2); if (dy > p.h) continue
+            if (dy < p.h * 0.3f) off = false
+            val a = key(w.text); val b = key(p.text); val n = maxOf(a.length, b.length)
+            if (a.isNotEmpty() && (a == b || a.length >= 3 && a in b || n >= 4 && TextMetrics.levenshtein(a.toList(), b.toList()) <= n / 3)) return false
+        }
+        return off || mean < 0.6
+    }
+
+    /** Tesseract'ın çöpü ("helin") ya da sözcüğün yalnız bir parçası ("lah"), Paddle'ın güvenle okuduğu sözcüğün (rağmen, İnşallah) önünü kapatmasın. */
+    private fun hides(w: WordBox, tess: List<WordBox>, paddle: List<WordBox>): Boolean {
+        fun ox(a: WordBox, b: WordBox) = minOf(a.x + a.w, b.x + b.w) - maxOf(a.x, b.x)
+        fun oy(a: WordBox, b: WordBox) = minOf(a.y + a.h, b.y + b.h) - maxOf(a.y, b.y)
+        val over = paddle.filter { p -> p.conf >= 0.8f && p.text.any { it.isLetter() } && ox(w, p) >= 0.35f * minOf(w.w, p.w) && oy(w, p) >= 0.3f * minOf(w.h, p.h) }
+        if (over.isEmpty()) return false
+        val k = Consensus.split(w.text).core
+        if (w.conf < 0.4f) return over.none { Consensus.split(it.text).core == k }
+        val p = over.singleOrNull() ?: return false; val c = Consensus.split(p.text).core
+        return k.isNotEmpty() && k.length < c.length && (c.endsWith(k) || c.startsWith(k)) && w.w < p.w * 0.65f && Lexicon.contains(c) &&
+            tess.none { it !== w && ox(it, p) > 0.2f * it.w && oy(it, p) >= 0.3f * minOf(it.h, p.h) } // kalanını da okuduysa boşluk farkıdır
+    }
+
     /** Paddle'ın gördüğü sözcüklerin ne kadarını Tesseract aynı yerde aynı biçimde okumuş (0..1). */
     fun agreement(tess: OcrPageResult, paddle: OcrPageResult): Float {
         fun core(t: String) = BookCompiler.fold(Consensus.split(t).core)
@@ -64,13 +95,15 @@ object HybridMerge {
         // 1) Tesseract'ın düşük güvenli kelimesi, daha güvenli bir Paddle satırının içindeyse Tesseract kelimesini at
         val asp = tess.imageWidth.toFloat() / tess.imageHeight
         val enough = paddle.words.size >= 15
-        val keptTess = tess.words.filter { w ->
+        val tessSeen = tess.words.filter { w ->
             if (enough && isShadow(w, paddleBoxes, asp)) return@filter false
             if (w.conf >= 0.6f) return@filter true
             val cx = w.x + w.w / 2; val cy = w.y + w.h / 2
             val idx = paddleBoxes.indexOfFirst { it.contains(cx, cy) }
             !(idx >= 0 && paddleConf[idx] > w.conf + 0.25f)
         }
+        val rule = if (enough) lines(tessSeen).filter { isPhantom(it, paddle.words) }.flatten().toSet() else emptySet()
+        val keptTess = tessSeen.filterNot { it in rule || enough && hides(it, tessSeen, paddle.words) }
         val tessLines = lines(keptTess)
 
         // 2) Paddle kelimesi ancak bir Tesseract KELİMESİYLE örtüşüyorsa "kapsanmış" sayılır. (Satır kutusuna bakmak, Tesseract'ın

@@ -17,7 +17,10 @@ enum class EditKind { CHAPTER, HEADING, TEXT, LINES, TOC }
 }
 
 @Serializable data class EditSection(val id: Int, val kind: SectionKind, val title: String, val type: String, val blocks: List<EditBlock>)
-@Serializable data class EditNote(val id: Int, val label: String, val page: Int, val text: String)
+@Serializable data class EditNote(val id: Int, val label: String, val page: Int, val text: String) {
+    /** Not metninin önündeki yazılış: "3." ama "*". */
+    val lead: String get() = Footnotes.lead(label)
+}
 /** Taranmış sayfa: [key] kalıcı kimliği, [hash] düzenlemenin dayandığı okuma. Okunmamış sayfa [WAITING] ile bildirilir. */
 @Serializable data class EditPage(val key: String, val hash: Int) { companion object { const val WAITING = Int.MIN_VALUE } }
 
@@ -48,6 +51,12 @@ class Refreshed(val book: EditBook, val added: Int, val redone: Int)
         if (ids.isEmpty()) return t
         val left = ids.toMutableList(); val out = StringBuilder(); var i = 0
         while (i < t.length) {
+            if (Footnotes.isSym(t[i].toString())) { // yıldızlı gönderme
+                var j = i; while (j < t.length && t[j] == t[i]) j++
+                val k = left.indexOfFirst { note(it)?.label == t.substring(i, j) }
+                if (k >= 0) out.append(Footnotes.mark(left.removeAt(k))) else out.append(t, i, j)
+                i = j; continue
+            }
             if (t[i] !in SUP) { out.append(t[i++]); continue }
             var j = i; while (j < t.length && t[j] in SUP) j++
             val n = t.substring(i, j).map { '0' + SUP.indexOf(it) }.joinToString(""); val k = left.indexOfFirst { note(it)?.label == n }
@@ -64,7 +73,7 @@ class Refreshed(val book: EditBook, val added: Int, val redone: Int)
     private fun tidy(): EditBook {
         val ss = sections.filter { s -> s.blocks.isNotEmpty() }; val label = HashMap<Int, String>(); val by = notes.associateBy { it.id }
         for (s in ss) {
-            val ids = s.blocks.flatMap { b -> b.pieces.flatMap { p -> p.text.filter(Footnotes::isMark).map { Footnotes.idOf(it) } } }.filter { it in by }.distinct()
+            val ids = s.blocks.flatMap { b -> b.pieces.flatMap { p -> p.text.filter(Footnotes::isMark).map { Footnotes.idOf(it) } } }.filter { it in by && !Footnotes.isSym(by.getValue(it).label) }.distinct()
             if (ids.map { by.getValue(it).label }.let { it.distinct().size < it.size }) ids.forEachIndexed { i, n -> label[n] = (i + 1).toString() }
         }
         return copy(sections = ss, notes = if (label.isEmpty()) notes else notes.map { n -> label[n.id]?.let { n.copy(label = it) } ?: n })
@@ -152,7 +161,7 @@ class Refreshed(val book: EditBook, val added: Int, val redone: Int)
         val s = sectionOf(id) ?: return this; val i = s.blocks.indexOfFirst { it.id == id }; val b = s.blocks[i]
         val nid = (notes.maxOfOrNull { it.id } ?: -1) + 1
         if (s.kind != SectionKind.BODY || b.kind != EditKind.TEXT || nid >= Footnotes.MAX) return this
-        val raw = Footnotes.plain(b.text).trim(); val lead = Footnotes.supLabel(raw)?.let { l -> l.first.map { '0' + SUP.indexOf(it) }.joinToString("") to l.second } ?: Footnotes.numLabel(raw)
+        val raw = Footnotes.plain(b.text).trim(); val lead = Footnotes.supLabel(raw)?.let { l -> l.first.map { '0' + SUP.indexOf(it) }.joinToString("") to l.second } ?: Footnotes.numLabel(raw) ?: Footnotes.symLabel(raw)
         val text = (lead?.second ?: raw).trim().ifEmpty { raw }
         val before = (i - 1 downTo 0).filter { s.blocks[it].kind == EditKind.TEXT && !s.blocks[it].blank }
         val host = before.firstOrNull() ?: (i + 1..s.blocks.lastIndex).firstOrNull { s.blocks[it].kind == EditKind.TEXT && !s.blocks[it].blank } ?: return this
@@ -165,6 +174,7 @@ class Refreshed(val book: EditBook, val added: Int, val redone: Int)
         return mapSection(s.id) { listOf(it.copy(blocks = it.blocks.mapNotNull { x -> if (x.id == id) null else if (x.id == h.id) nh else x })) }.copy(notes = notes + EditNote(nid, label, b.page, text)).tidy()
     }
     private fun refer(t: String, n: String): IntRange? {
+        if (Footnotes.isSym(n)) return Footnotes.symRef(n).findAll(t).lastOrNull()?.range
         val up = n.map { SUP[it - '0'] }.joinToString("")
         return Regex("(?<![$SUP])$up(?![$SUP])").findAll(t).lastOrNull()?.range ?: Regex("(?<=\\p{L}[.,;:!?…\"”»)\\]'’]{0,3})$n(?![0-9\\p{L}])").findAll(t).lastOrNull()?.range
     }
@@ -172,7 +182,7 @@ class Refreshed(val book: EditBook, val added: Int, val redone: Int)
     fun noteToText(id: Int): EditBook {
         val n = note(id) ?: return this; val m = Footnotes.mark(id); val b = sections.flatMap { it.blocks }.firstOrNull { x -> x.pieces.any { m in it.text } } ?: return this
         val clean = b.copy(pieces = b.pieces.map { it.copy(text = it.text.replace(m.toString(), "")) })
-        return replaceBlock(b.id) { listOf(clean, EditBlock(next, EditKind.TEXT, listOf(EditPiece(n.page, "${n.label}. ${n.text}".trim())))) }.copy(notes = notes - n, next = next + 1).tidy()
+        return replaceBlock(b.id) { listOf(clean, EditBlock(next, EditKind.TEXT, listOf(EditPiece(n.page, "${n.lead} ${n.text}".trim())))) }.copy(notes = notes - n, next = next + 1).tidy()
     }
     fun deleteNote(id: Int): EditBook { val m = Footnotes.mark(id).toString(); return copy(notes = notes.filter { it.id != id }, sections = sections.map { s -> s.copy(blocks = s.blocks.map { b -> if (b.pieces.any { m in it.text }) b.copy(pieces = b.pieces.map { it.copy(text = it.text.replace(m, "")) }) else b }) }).tidy() }
 
@@ -288,7 +298,7 @@ class Refreshed(val book: EditBook, val added: Int, val redone: Int)
             for (b in s.blocks) if (!b.blank) when (b.kind) {
                 EditKind.CHAPTER -> append("<h1>").append(rich(b.text)).append("</h1>"); EditKind.HEADING -> append("<h2>").append(rich(b.text)).append("</h2>")
                 else -> append("<p>").append(rich(b.text).replace("\n", "<br/>")).append(if (b.kind == EditKind.TOC && b.printed.isNotEmpty()) " – ${xmlEscape(b.printed)}" else "").append("</p>") }
-            for (n in s.blocks.flatMap { notesOf(it) }) append("<aside id=\"n${n.id}\"><a href=\"#r${n.id}\">").append(xmlEscape(n.label)).append(".</a> ").append(xmlEscape(n.text)).append("</aside>")
+            for (n in s.blocks.flatMap { notesOf(it) }) append("<aside id=\"n${n.id}\"><a href=\"#r${n.id}\">").append(xmlEscape(n.lead)).append("</a> ").append(xmlEscape(n.text)).append("</aside>")
             append("</section>") }
         append("</body></html>")
     }

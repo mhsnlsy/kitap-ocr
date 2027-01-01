@@ -1,6 +1,6 @@
 package tr.kitapocr.core
 
-/** Kitabın bir dipnotu. [label] basılı numarası, [section] ait olduğu bölümün sırası. */
+/** Kitabın bir dipnotu. [label] basılı numarası ya da işareti (*), [section] ait olduğu bölümün sırası. */
 class BookNote(val id: Int, var label: String, val section: Int, val page: Int, val linked: Boolean) {
     internal val lines = ArrayList<String>()
     val text: String get() = Dehyphenate.apply(lines.joinToString("\n")).replace(Regex("\\s*\n\\s*"), " ").trim()
@@ -22,6 +22,11 @@ internal class Footnotes {
         fun idOf(c: Char) = c.code - BASE
 
         private const val SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+        private const val SYM = "*†‡"
+        /** Numara yerine yıldız ya da haç: "*", "**", "†". */
+        fun isSym(label: String) = label.isNotEmpty() && label.all { it in SYM }
+        /** Not metninin önündeki yazılış: "3." ama "*". */
+        fun lead(label: String) = if (isSym(label)) label else "$label."
         fun hasSup(s: String) = s.any { it in SUP }
         private fun supToInt(s: String) = s.map { '0' + SUP.indexOf(it) }.joinToString("").toIntOrNull()
         private fun toSup(n: Int) = n.toString().map { SUP[it - '0'] }.joinToString("")
@@ -30,6 +35,13 @@ internal class Footnotes {
         // Olumsuz karakter kümeleri iPhone'un düzenli ifade motorunda farklı davrandığından ayrıştırma elle yapılır
         internal fun supLabel(t: String): Pair<String, String>? { val n = t.takeWhile { it in SUP }.take(3); return if (n.isEmpty()) null else n to body(t.substring(n.length)) }
         internal fun numLabel(t: String): Pair<String, String>? { val n = t.takeWhile { it in '0'..'9' }; return if (n.length !in 1..3) null else n to body(t.substring(n.length)) }
+        /** "* Bilecik…" → ("*", "Bilecik…"). Yalnız yıldızdan oluşan ayraç satırı ("* * *") not değildir. */
+        internal fun symLabel(t: String): Pair<String, String>? {
+            val n = t.takeWhile { it in SYM }; if (n.length !in 1..3 || n.any { it != n[0] }) return null
+            val r = t.substring(n.length).trimStart(); return if (r.firstOrNull()?.let { it.isLetterOrDigit() || it in "\"“«([" } == true) n to r else null
+        }
+        /** [n] işaretinin sözcüğe bitişik göndermesi: "Lefke'de*". */
+        internal fun symRef(n: String) = n.map { if (it == '*') "\\*" else it.toString() }.joinToString("").let { Regex("(?<=[\\p{L}0-9][.,;:!?…\"”»)\\]'’]{0,3}) ?$it(?![$SYM\\p{L}0-9])") }
         internal fun badLabel(t: String): String? {
             val n = t.takeWhile { !it.isWhitespace() }; if (n.length !in 1..2 || n.any { it.isLetterOrDigit() || it in SUP || it in "\"“«([-–—" }) return null
             return t.substring(n.length).trimStart().takeIf { it.firstOrNull()?.isLetter() == true }
@@ -43,12 +55,28 @@ internal class Footnotes {
         val n = ls.size
         if (ls.all { it.x1 <= it.x0 }) { // elle düzeltilmiş sayfa: konum yok, yalnızca göndermesi metinde bulunan numaralı son paragraflar
             var s = n
-            for (i in n - 1 downTo 1) if (ls[i].block != ls[i - 1].block || ls[i - 1].text.let { supLabel(it) != null || numLabel(it) != null }) {
+            for (i in n - 1 downTo 1) if (ls[i].block != ls[i - 1].block || ls[i - 1].text.let { supLabel(it) != null || numLabel(it) != null || symLabel(it) != null }) {
+                if (symbolAt(ls, i)) { s = i; continue }
                 val k = supLabel(ls[i].text)?.let { supToInt(it.first) } ?: numLabel(ls[i].text)?.first?.toInt()
                 if (k != null && locate(ls.subList(0, i), k, 0 to 0) != null) s = i else if (ls[i].block != ls[i - 1].block) break
             }
             return s
         }
+        return minOf(bySize(ls), symbolStart(ls))
+    }
+
+    private fun symbolAt(ls: List<BookCompiler.Line>, i: Int) = symLabel(ls[i].text)?.let { locateSym(ls.subList(0, i), it.first, 0 to 0) } != null
+
+    /** Yıldızlı not: punto farkı da numara da aranmaz, aynı işaretin üstteki metinde bir sözcüğe bitişik durması yeter. */
+    private fun symbolStart(ls: List<BookCompiler.Line>): Int {
+        val n = ls.size; val s = (1 until n).firstOrNull { ls[it].y0 > .4f && symbolAt(ls, it) } ?: return n
+        // altında gövde sürüyorsa (araya girmiş açıklama) sayfanın kalanı nota katılmaz
+        for (j in s + 1 until n) { val l = ls[j]; if (l.y0 - ls[j - 1].y1 > (l.y1 - l.y0) * 1.2f && supLabel(l.text) == null && numLabel(l.text) == null && symLabel(l.text) == null) return n }
+        return s
+    }
+
+    private fun bySize(ls: List<BookCompiler.Line>): Int {
+        val n = ls.size
         val widths = ls.map(::charW).filter { it > 0f }.sorted(); val heights = ls.map { it.y1 - it.y0 }.sorted()
         if (widths.isEmpty()) return n
         val bw = widths[(widths.size * 3) / 4 - if (widths.size % 4 == 0) 1 else 0]; val bh = heights[heights.size / 2 + heights.size / 4].coerceAtLeast(1e-5f)
@@ -71,11 +99,13 @@ internal class Footnotes {
         val s = start(ls)
         if (s >= ls.size) { open = null; return ls }
         val body = ls.subList(0, s).toMutableList()
-        class Raw(var n: Int, val lines: ArrayList<String>, val guess: Boolean = false)
+        class Raw(var n: Int, val lines: ArrayList<String>, val guess: Boolean = false, val sym: String? = null)
         val found = ArrayList<Raw>()
         for (l in ls.subList(s, ls.size)) {
             val t = l.text; val cur = found.lastOrNull()
             val sup = supLabel(t); val num = numLabel(t); val bad = badLabel(t)
+            val sym = symLabel(t)?.takeIf { cur?.sym != null || locateSym(body, it.first, 0 to 0) != null }
+            if (sym != null) { found += Raw(cur?.n ?: lastNumber, arrayListOf(sym.second), sym = sym.first); continue }
             val k = when {
                 sup != null -> supToInt(sup.first)
                 num != null -> num.first.toInt().takeIf { cur == null || it == cur.n + 1 || it == cur.n && cur.lines.all(String::isBlank) }
@@ -97,7 +127,7 @@ internal class Footnotes {
         }
         // göndermeleri gövdede sırayla bul
         var at = 0 to 0; val places = arrayOfNulls<Triple<Int, Int, Int>>(found.size)
-        for ((i, r) in found.withIndex()) locate(body, r.n, at)?.let { places[i] = it; at = it.first to it.third }
+        for ((i, r) in found.withIndex()) (if (r.sym != null) locateSym(body, r.sym, at) else locate(body, r.n, at))?.let { places[i] = it; at = it.first to it.third }
         var i0 = 0
         while (i0 < found.size) { // art arda bulunamayan göndermeler: aradaki bozuk işaret sayısı tutuyorsa sırayla eşleştir
             if (places[i0] != null) { i0++; continue }
@@ -114,7 +144,7 @@ internal class Footnotes {
             if (p != null) body[p.first] = body[p.first].withText(body[p.first].text.let { it.substring(0, p.second) + mark(id) + it.substring(p.third) })
         }
         for (i in found.indices) if (places[i] == null && last != null && notes.size + i < MAX) body[last] = body[last].withText(body[last].text + mark(notes.size + i))
-        for ((i, r) in found.withIndex()) notes += BookNote(notes.size, r.n.toString(), section, page, places[i] != null).also { it.lines += r.lines }
+        for ((i, r) in found.withIndex()) notes += BookNote(notes.size, r.sym ?: r.n.toString(), section, page, places[i] != null).also { it.lines += r.lines }
         if (found.isNotEmpty()) { open = notes.last(); lastNumber = found.last().n }
         return body
     }
@@ -125,6 +155,15 @@ internal class Footnotes {
         val pats = listOf(Regex("(?<![$SUP])${toSup(k)}(?![$SUP])"),
             Regex("(?<=\\p{L}[.,;:!?…\"”»)\\]'’]{0,3})$d(?![0-9\\p{L}])"), Regex("(?<=[12][0-9]{3}[.,;:)])$d(?![0-9\\p{L}])"))
         for (p in pats) for (i in from.first until ls.size) {
+            val m = p.find(ls[i].text, if (i == from.first) from.second.coerceAtMost(ls[i].text.length) else 0) ?: continue
+            return Triple(i, m.range.first, m.range.last + 1)
+        }
+        return null
+    }
+
+    private fun locateSym(ls: List<BookCompiler.Line>, sym: String, from: Pair<Int, Int>): Triple<Int, Int, Int>? {
+        val p = symRef(sym)
+        for (i in from.first until ls.size) {
             val m = p.find(ls[i].text, if (i == from.first) from.second.coerceAtMost(ls[i].text.length) else 0) ?: continue
             return Triple(i, m.range.first, m.range.last + 1)
         }
@@ -147,7 +186,7 @@ internal class Footnotes {
 
     /** Aynı bölümde numaralar her sayfada yeniden başlıyorsa bölüm içinde sıralı numara verilir. */
     fun finish(): List<BookNote> {
-        for ((_, g) in notes.groupBy { it.section }) if (g.map { it.label }.distinct().size < g.size) g.forEachIndexed { i, n -> n.label = (i + 1).toString() }
+        for ((_, g) in notes.filterNot { isSym(it.label) }.groupBy { it.section }) if (g.map { it.label }.distinct().size < g.size) g.forEachIndexed { i, n -> n.label = (i + 1).toString() }
         return notes.filter { it.text.isNotEmpty() || it.linked }
     }
 }
