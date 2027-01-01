@@ -74,6 +74,24 @@ class PapyrioTest {
         println("SONUC komsu kapali ${b.length}"); assertTrue(b.length > a.length + 60, b); c.repo.pageList(id).forEach { c.repo.deletePage(it.id) }
     }
 
+    /** Basılı tutunca seçim açılır; yalnız seçilen sayfalar silinir, kitap ve öteki sayfalar kalır. */
+    @Test fun u1_selectPages() = runBlocking<Unit> {
+        val c = app.container; val id = c.repo.createBook("Select pages", "", "", "", "en", langAuto = false)
+        val ids = (1..6).map { n -> val b = android.graphics.Bitmap.createBitmap(600, 850, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }
+            android.graphics.Canvas(b).drawText("$n", 220f, 500f, android.graphics.Paint().apply { textSize = 300f }); val f = File(app.cacheDir, "sec$n.png"); f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; assertNotNull(c.repo.importImage(id, Uri.fromFile(f))) }
+        suspend fun left() = c.repo.pageList(id).map { it.id }
+        fun wait(d: String) = assertNotNull(dev.wait(Until.findObject(By.desc(d)), 15_000), d)
+        fun thumb(n: Int): androidx.test.uiautomator.UiObject2 { dev.findObject(By.scrollable(true))?.takeIf { dev.findObject(By.desc("Page $n")) == null }?.scroll(androidx.test.uiautomator.Direction.DOWN, 1f); return wait("Page $n") }
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)); assertNotNull(dev.wait(Until.findObject(By.text("Select pages")), 60_000)).click(); Thread.sleep(2500)
+        thumb(6); Thread.sleep(800); thumb(2).longClick(); assertNotNull(dev.wait(Until.findObject(By.text("1 selected")), 5000), "seçim açılmadı")
+        thumb(4).click(); thumb(5).click(); assertNotNull(dev.wait(Until.findObject(By.text("3 selected")), 5000)); thumb(5).click(); assertNotNull(dev.wait(Until.findObject(By.text("2 selected")), 5000)); shot("41-secim")
+        wait("Delete selected").click(); assertNotNull(dev.wait(Until.findObject(By.text("Delete 2 pages?")), 5000)); shot("42-onay"); dev.findObject(By.text("Cancel")).click(); Thread.sleep(600); assertEquals(6, left().size)
+        wait("Delete selected").click(); assertNotNull(dev.wait(Until.findObject(By.text("Delete")), 5000)).click(); Thread.sleep(2500); shot("43-silindi"); assertEquals(listOf(ids[0], ids[2], ids[4], ids[5]), left()); assertNotNull(c.repo.getBook(id))
+        // geri tuşu seçimi kapatır, kitaptan çıkmaz
+        thumb(1).longClick(); wait("Select all").click(); assertNotNull(dev.wait(Until.findObject(By.text("4 selected")), 5000)); dev.pressBack(); wait("Delete book"); assertEquals(4, left().size)
+        c.repo.deleteBook(c.repo.getBook(id)!!)
+    }
+
     @Test fun t4_documentCamera() {
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         dev.wait(Until.findObject(By.text("Scan a single page")), 60_000).click(); val b = assertNotNull(dev.wait(Until.findObject(By.text("Capture now").enabled(true)), 40_000), "kamera açılmadı"); Thread.sleep(6000); shot("9-kamera")

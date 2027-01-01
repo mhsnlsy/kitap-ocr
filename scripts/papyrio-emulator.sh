@@ -13,6 +13,7 @@ calis t6_editBook
 calis t7_pdfTools
 calis t8_editEpub
 calis t9_facingPage
+calis u1_selectPages
 adb shell pm grant $P android.permission.CAMERA
 calis t4_documentCamera
 mkdir -p ekran; adb pull /sdcard/Android/data/$P/files/. ekran/; ls ekran; exit $S

@@ -121,6 +121,9 @@ class Repository(private val ctx: Context, private val db: AppDatabase) {
         setOf(p.originalPath, p.imagePath, p.basePath, p.processedPath).filterNotNull().filter { !shared || it != p.originalPath }.forEach { File(it).delete() }
     }
 
+    /** Seçilen sayfaları sırayla siler; tekrar ve çift sayfa bağları her adımda düzelir. */
+    suspend fun deletePages(ids: Collection<Long>) { for (id in ids) deletePage(id) }
+
     /** Yeniden taranan sayfa: [newId] eski sayfanın yerine geçer, eski sayfa silinir. */
     suspend fun replacePage(oldId: Long, newId: Long) {
         // çift sayfa yeniden taranınca iki yarı birden değişir

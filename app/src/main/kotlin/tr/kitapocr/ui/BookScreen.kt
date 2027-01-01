@@ -4,12 +4,17 @@ import tr.kitapocr.tx
 import androidx.compose.foundation.verticalScroll
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,9 +31,14 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,6 +70,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +98,7 @@ fun shareFile(ctx: android.content.Context, f: java.io.File, mime: String, title
 
 private fun fileBase(title: String) = title.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifEmpty { tx("kitap", "book", "libro") }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
     val ctx = LocalContext.current
@@ -100,6 +112,12 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
     var pendingExport by remember { mutableStateOf<ExportKind?>(null) }
     var exportProgress by remember { mutableFloatStateOf(-1f) }
     var pageMenu by remember { mutableStateOf<PageLite?>(null) }
+    // Çoklu seçim: null iken kapalı; arada silinen ya da ayrılan sayfa seçimden düşer
+    var picked by remember { mutableStateOf<Set<Long>?>(null) }
+    var confirmPages by remember { mutableStateOf(false) }
+    val chosen = picked?.let { s -> pages.map { it.id }.filter { it in s } }
+    fun toggle(id: Long) { val s = picked.orEmpty(); picked = if (id in s) s - id else s + id }
+    BackHandler(picked != null) { picked = null }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) scope.launch { busy = tx("Aktarılıyor…", "Importing…", "Importando…"); c.importUris(bookId, uris) { busy = it }; busy = null }
     }
@@ -166,7 +184,15 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
     val running = c.isActive(bookId) && done + errors < total
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text(b?.title ?: tx("Kitap", "Book", "Libro"), maxLines = 1) },
+        if (chosen != null) TopAppBar(title = { Text(tx("${chosen.size} seçili", "${chosen.size} selected", "Seleccionadas: ${chosen.size}"), maxLines = 1) },
+            navigationIcon = { IconButton({ picked = null }) { Icon(Icons.Default.Close, tx("Seçimi kapat", "Close selection", "Cerrar la selección")) } },
+            actions = {
+                val all = chosen.size == pages.size
+                IconButton({ picked = if (all) emptySet() else pages.map { it.id }.toSet() }) { Icon(Icons.Default.SelectAll, if (all) tx("Seçimi temizle", "Clear selection", "Borrar la selección") else tx("Tümünü seç", "Select all", "Seleccionar todo")) }
+                IconButton({ picked = null; scope.launch { chosen.forEach { c.repo.requeuePage(it) }; c.startOcr(bookId) } }, enabled = chosen.isNotEmpty()) { Icon(Icons.Default.Refresh, tx("Seçilenleri yeniden oku", "Read selected again", "Leer de nuevo las seleccionadas")) }
+                IconButton({ confirmPages = true }, enabled = chosen.isNotEmpty()) { Icon(Icons.Default.Delete, tx("Seçilenleri sil", "Delete selected", "Eliminar las seleccionadas")) }
+            })
+        else TopAppBar(title = { Text(b?.title ?: tx("Kitap", "Book", "Libro"), maxLines = 1) },
             navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tx("Geri", "Back", "Atrás")) } },
             actions = {
                 IconButton({ editMeta = true }) { Icon(Icons.Default.Edit, tx("Künye bilgilerini düzenle", "Edit book details", "Editar los datos del libro")) }
@@ -241,25 +267,29 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
                     if (done > 0 && b != null && !b.doc) Button({ openEpub(b) }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(if (hasPapyrio) tx("Papyrio'da aç", "Open in Papyrio", "Abrir en Papyrio") else tx("EPUB'u aç ya da paylaş", "Open or share EPUB", "Abrir o compartir EPUB")) }
                     if (done > 0 && b?.doc != true) OutlinedButton({ nav.navigate("edit/$bookId") }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(tx("Kitabı düzenle", "Edit the book", "Editar el libro")) }
                     if (done > 0 && b?.doc != true) OutlinedButton({ both.launch(null) }, Modifier.fillMaxWidth(), enabled = exportProgress < 0f) { Text(tx("EPUB + PDF oluştur", "Create EPUB + PDF", "Crear EPUB + PDF")) }
-                    Text(tx("Önizleme için bir sayfaya dokunun · uzun basınca sayfa işlemleri açılır. OCR arka planda sürer; uygulama kapansa da kaldığı yerden devam eder.", "Tap a page to preview it, or hold it for page actions. Reading continues in the background and picks up where it left off if the app closes.", "Toca una página para verla o mantenla pulsada para ver sus acciones. La lectura sigue en segundo plano y continúa donde se quedó si la app se cierra."),
+                    Text(tx("Önizleme için bir sayfaya dokunun · birden çok sayfa seçmek için uzun basın. OCR arka planda sürer; uygulama kapansa da kaldığı yerden devam eder.", "Tap a page to preview it, or hold it to select several pages. Reading continues in the background and picks up where it left off if the app closes.", "Toca una página para verla o mantenla pulsada para seleccionar varias. La lectura sigue en segundo plano y continúa donde se quedó si la app se cierra."),
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
             itemsIndexed(pages, key = { _, p -> p.id }) { i, p ->
-                Card(Modifier.fillMaxWidth().clickable { nav.navigate("page/${p.id}") }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                val on = chosen?.contains(p.id)
+                Card(Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = tx("Seç", "Select", "Seleccionar"), onLongClick = { toggle(p.id) }) { if (on != null) toggle(p.id) else nav.navigate("page/${p.id}") }.semantics { if (on != null) selected = on },
+                    border = if (on == true) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column {
                         val bmp by rememberBitmap(p.imagePath, 360)
                         Box(Modifier.fillMaxWidth().aspectRatio(0.72f)) {
                             bmp?.let { Image(it.asImageBitmap(), tx("Sayfa ${i + 1}", "Page ${i + 1}", "Página ${i + 1}"), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                            if (on != null) Icon(if (on) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, null, Modifier.align(Alignment.TopEnd).padding(6.dp).background(MaterialTheme.colorScheme.surface, CircleShape), tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         }
                         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("${i + 1}", style = MaterialTheme.typography.labelLarge)
                                 Text(if (p.dupOf != null) tx("Tekrar — dışa aktarılmaz", "Duplicate — not exported", "Duplicada: no se exporta") else if (p.note != null) tx("Uyarı var — açıp bakın", "Warning — open to see", "Aviso: ábrela para verlo") else statusLabel(p.status), style = MaterialTheme.typography.labelSmall)
                             }
-                            Box {
+                            if (on == null) Box {
                                 TextButton({ pageMenu = p }, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { Text("⋮") }
                                 DropdownMenu(pageMenu?.id == p.id, { pageMenu = null }) {
+                                    DropdownMenuItem({ Text(tx("Birden çok seç", "Select several", "Seleccionar varias")) }, { pageMenu = null; toggle(p.id) })
                                     DropdownMenuItem({ Text(tx("Sola döndür", "Rotate left", "Girar a la izquierda")) }, { pageMenu = null; scope.launch { c.repo.rotatePage(p.id, -90) } })
                                     DropdownMenuItem({ Text(tx("Sağa döndür", "Rotate right", "Girar a la derecha")) }, { pageMenu = null; scope.launch { c.repo.rotatePage(p.id, 90) } })
                                     DropdownMenuItem({ Text(tx("Öne taşı", "Move earlier", "Mover hacia delante")) }, { pageMenu = null; scope.launch { c.repo.movePage(p.id, -1) } }, enabled = i > 0)
@@ -305,6 +335,12 @@ fun LibraryBook(c: AppContainer, nav: NavController, bookId: Long) {
             }
         }, confirmButton = { TextButton({ scope.launch { c.repo.updateBook((c.repo.getBook(bookId) ?: b).copy(title = t.ifBlank { b.title }, author = a, publisher = pu, year = y, langAuto = lang == null, language = lang ?: b.language, isbn = tr.kitapocr.core.Isbn.normalize(isb) ?: isb.trim())) }; editMeta = false }) { Text(tx("Kaydet", "Save", "Guardar")) } },
             dismissButton = { TextButton({ editMeta = false }) { Text(tx("Vazgeç", "Cancel", "Cancelar")) } })
+    }
+    if (confirmPages && chosen != null) { val n = chosen.size
+        AlertDialog({ confirmPages = false }, title = { Text(if (n == 1) tx("Sayfa silinsin mi?", "Delete this page?", "¿Eliminar esta página?") else tx("$n sayfa silinsin mi?", "Delete $n pages?", "¿Eliminar $n páginas?")) },
+            text = { Text(tx("Seçilen sayfaların fotoğrafları ve okunan metni silinir, kitap kalır. Bu işlem geri alınamaz.", "The photos and text of the selected pages will be deleted; the book stays. This cannot be undone.", "Se eliminarán las fotos y el texto de las páginas seleccionadas; el libro se conserva. Esto no se puede deshacer.")) },
+            confirmButton = { TextButton({ confirmPages = false; picked = null; scope.launch { busy = tx("Siliniyor…", "Deleting…", "Eliminando…"); c.repo.deletePages(chosen); busy = null } }) { Text(tx("Sil", "Delete", "Eliminar")) } },
+            dismissButton = { TextButton({ confirmPages = false }) { Text(tx("Vazgeç", "Cancel", "Cancelar")) } })
     }
     if (confirmDelete && b != null) AlertDialog({ confirmDelete = false }, title = { Text(tx("Kitap silinsin mi?", "Delete this book?", "¿Eliminar este libro?")) },
         text = { Text(tx("\"${b.title}\" ve cihazdaki tüm sayfa dosyaları kalıcı olarak silinir. Bu işlem geri alınamaz.", "\"${b.title}\" and all of its pages on this device will be permanently deleted. This cannot be undone.", "“${b.title}” y todas sus páginas se eliminarán de este dispositivo para siempre. Esto no se puede deshacer.")) },

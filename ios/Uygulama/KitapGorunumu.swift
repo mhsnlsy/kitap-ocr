@@ -43,18 +43,26 @@ struct KitapGorunumu: View {
     @State private var bilgi: String?
     @State private var kirp: Sayfa?
     @State private var pdfYol: URL?
+    /// Çoklu seçim; nil iken kapalı
+    @State private var secim: Set<Int64>?
+    @State private var secilenSil = false
     private let izgara = [GridItem(.adaptive(minimum: tablet ? 150 : 100), spacing: tablet ? 18 : 12)]
 
     var body: some View {
         ZStack { Renk.zemin.ignoresSafeArea(); if let k = depo.kitap(id) { icerik(k) } }
             .navigationTitle(depo.kitap(id)?.ad ?? "").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Menu {
+            .navigationBarBackButtonHidden(secim != nil)
+            .toolbar { ToolbarItem(placement: .navigationBarTrailing) { if secim != nil { Button(tx("Bitti", "Done", "Listo")) { secim = nil } } else { Menu {
+                if !(depo.kitap(id)?.sayfalar.isEmpty ?? true) { Button { secim = [] } label: { Label(tx("Sayfa seç", "Select pages", "Seleccionar páginas"), systemImage: "checkmark.circle") } }
                 Button { kunye = true } label: { Label(tx("Künyeyi düzenle", "Edit book details", "Editar los datos del libro"), systemImage: "pencil") }
                 Button { foto = true } label: { Label(tx("Fotoğraflardan ekle", "Add from Photos", "Añadir desde Fotos"), systemImage: "photo.on.rectangle") }
                 Button { dosya = true } label: { Label(tx("Dosya ya da PDF ekle", "Add file or PDF", "Añadir archivo o PDF"), systemImage: "doc.badge.plus") }
                 Button { depo.degistir(id) { for i in $0.sayfalar.indices { $0.sayfalar[i].durum = .bekliyor } }; motor.baslat(id) } label: { Label(tx("Tümünü yeniden oku", "Read all again", "Leer todo de nuevo"), systemImage: "arrow.clockwise") }
                 Button(role: .destructive) { silSor = true } label: { Label(tx("Kitabı sil", "Delete book", "Eliminar libro"), systemImage: "trash") }
-            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(tx("Kitap işlemleri", "Book actions", "Acciones del libro")) } }
+            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(tx("Kitap işlemleri", "Book actions", "Acciones del libro")) } } }
+            .safeAreaInset(edge: .bottom) { if let s = secim, let k = depo.kitap(id) { secimCubugu(k, secilen(k, s)) } }
+            .alert(silBasligi, isPresented: $secilenSil) { Button(tx("Sil", "Delete", "Eliminar"), role: .destructive) { if let s = secim, let k = depo.kitap(id) { secilen(k, s).forEach { depo.sayfaSil(id, $0) } }; secim = nil }; Button(tx("Vazgeç", "Cancel", "Cancelar"), role: .cancel) {} } message: { Text(tx("Seçilen sayfaların fotoğrafları ve okunan metni silinir, kitap kalır. Geri alınamaz.", "The photos and text of the selected pages will be deleted; the book stays. This cannot be undone.", "Se eliminarán las fotos y el texto de las páginas seleccionadas; el libro se conserva. Esto no se puede deshacer.")) }
+            .onAppear { if Ornek.ekran == "secim", secim == nil { secim = Set(depo.kitap(id)?.sayfalar.prefix(2).map { $0.id } ?? []) } }
             .fullScreenCover(isPresented: $tara, onDismiss: { motor.baslat(id) }) { TaramaGorunumu(kitap: id) }
             .fullScreenCover(item: $kirp) { KirpmaGorunumu(kitap: id, sayfa: $0.id) }
             .sheet(isPresented: $kunye) { Kunye(kitap: depo.kitap(id)) }
@@ -125,14 +133,34 @@ struct KitapGorunumu: View {
             DispatchQueue.global(qos: .userInitiated).async { let r = Result { try f(k) }; DispatchQueue.main.async { mesgul = nil; switch r { case .success(let u): paylas = Paylas(urls: u, ac: ac); case .failure(let e): hata = tx("Dosya oluşturulamadı: \(e.localizedDescription)", "Could not create the file: \(e.localizedDescription)", "No se pudo crear el archivo: \(e.localizedDescription)") } } }
     }
 
-    private func kutu(_ k: Kitap, _ i: Int, _ s: Sayfa) -> some View {
-        NavigationLink { SayfaGorunumu(kitap: id, sayfa: s.id) } label: {
+    /// Arada silinen ya da ayrılan sayfa seçimden düşer
+    private func secilen(_ k: Kitap, _ s: Set<Int64>) -> [Int64] { k.sayfalar.map { $0.id }.filter { s.contains($0) } }
+    private var silBasligi: String { let n = depo.kitap(id).map { secilen($0, secim ?? []).count } ?? 0; return n == 1 ? tx("Sayfa silinsin mi?", "Delete this page?", "¿Eliminar esta página?") : tx("\(n) sayfa silinsin mi?", "Delete \(n) pages?", "¿Eliminar \(n) páginas?") }
+    private func secimCubugu(_ k: Kitap, _ v: [Int64]) -> some View {
+        let hepsi = v.count == k.sayfalar.count
+        return HStack {
+            Button(hepsi ? tx("Temizle", "Clear", "Borrar") : tx("Tümünü seç", "Select all", "Seleccionar todo")) { secim = hepsi ? [] : Set(k.sayfalar.map { $0.id }) }
+            Spacer(); Text(tx("\(v.count) seçili", "\(v.count) selected", "Seleccionadas: \(v.count)")).font(.subheadline).foregroundColor(.secondary); Spacer()
+            Button { depo.degistir(id) { b in for i in b.sayfalar.indices where v.contains(b.sayfalar[i].id) { b.sayfalar[i].durum = .bekliyor } }; secim = nil; motor.baslat(id) } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44) }.disabled(v.isEmpty).accessibilityLabel(tx("Seçilenleri yeniden oku", "Read selected again", "Leer de nuevo las seleccionadas"))
+            Button(role: .destructive) { secilenSil = true } label: { Image(systemName: "trash").frame(width: 44, height: 44) }.disabled(v.isEmpty).accessibilityLabel(tx("Seçilenleri sil", "Delete selected", "Eliminar las seleccionadas"))
+        }.padding(.horizontal, 16).padding(.vertical, 4).background(.regularMaterial)
+    }
+
+    @ViewBuilder private func kutu(_ k: Kitap, _ i: Int, _ s: Sayfa) -> some View {
+        if let v = secim {
+            let acik = v.contains(s.id)
+            Button { if acik { secim?.remove(s.id) } else { secim?.insert(s.id) } } label: {
+                kutuIci(i, s).overlay(alignment: .topTrailing) { Image(systemName: acik ? "checkmark.circle.fill" : "circle").font(.title2).foregroundColor(acik ? Renk.vurgu : .primary).background(.regularMaterial, in: Circle()).padding(6) }
+                    .overlay { if acik { RoundedRectangle(cornerRadius: 6).stroke(Renk.vurgu, lineWidth: 3) } }
+            }.buttonStyle(.plain).accessibilityAddTraits(acik ? .isSelected : [])
+        } else { NavigationLink { SayfaGorunumu(kitap: id, sayfa: s.id) } label: { kutuIci(i, s) }.contextMenu { Button { secim = [s.id] } label: { Label(tx("Birden çok seç", "Select several", "Seleccionar varias"), systemImage: "checkmark.circle") }; islemler(k, i, s) } }
+    }
+    private func kutuIci(_ i: Int, _ s: Sayfa) -> some View {
             VStack(alignment: .leading, spacing: 5) {
                 Resim(url: depo.dosya(id, s.gorsel ?? s.kaynak), kenar: 360).aspectRatio(0.72, contentMode: .fill).frame(minWidth: 0, maxWidth: .infinity).clipped().cornerRadius(6)
                     .overlay(alignment: .center) { if s.durum == .okunuyor { ProgressView().padding(10).background(.regularMaterial, in: Circle()) } }
                 HStack(spacing: 4) { Text("\(i + 1)").font(.caption.weight(.semibold)).foregroundColor(.primary); Text(etiket(s)).font(.caption2).foregroundColor(s.uyari != nil || s.durum == .hata || s.tekrar != nil ? Renk.vurgu : .secondary).lineLimit(1) }
             }
-        }.contextMenu { islemler(k, i, s) }
     }
     private func etiket(_ s: Sayfa) -> String { if s.tekrar != nil { return tx("Tekrar", "Duplicate", "Duplicada") }; if s.uyari != nil { return tx("Parmak var", "Finger", "Dedo") }
         switch s.durum { case .bekliyor: return tx("Bekliyor", "Waiting", "En espera"); case .okunuyor: return tx("Okunuyor", "Reading", "Leyendo"); case .tamam: return tx("\(s.kelime) kelime", "\(s.kelime) words", "\(s.kelime) palabras"); case .hata: return tx("Hata", "Error", "Error") } }
